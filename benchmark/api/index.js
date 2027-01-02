@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { builds, suites } from "./builds.js";
-import { bar, callFraction, clear, draw, readProgress, terminal } from "./progress.js";
+import { bar, callFraction, callText, clear, draw, readProgress, terminal } from "./progress.js";
 import { printTable } from "./table.js";
 
 const { values: options, positionals } = parseArgs({
@@ -49,7 +49,7 @@ const runs = inputFiles.length * options.builds.split(",").length;
 
 // the progress of the cases: on a terminal, a bar of all the suites (files x builds x suites) and a bar of the cases of
 // the current suite. a line per case otherwise
-function showProgress(run, file, build, { suite, name, index, cases, title, phase, call, calls, time }) {
+function showProgress(run, file, build, { suite, name, index, cases, title, phase, call, calls, elapsed, time }) {
     if (!terminal) {
         if (phase === "done") {
             process.stderr.write(`  ${file} ${build} ${name}: ${title}, ${(time / 1000).toFixed(1)} s\n`);
@@ -61,13 +61,13 @@ function showProgress(run, file, build, { suite, name, index, cases, title, phas
     const suites = runs * names.length;
     const current = run * names.length + suite;
     // the fraction of the suite that is done: the cases done, and the calls of the current case
-    const done = phase === "prepare" ? 0 : phase === "done" ? (index + 1) / cases : (index + callFraction(phase, call, calls)) / cases;
+    const done = phase === "prepare" ? 0 : phase === "done" ? (index + 1) / cases : (index + callFraction(phase, call, calls, elapsed)) / cases;
 
     draw(
         `${bar((current + done) / suites)} suite ${current + 1}/${suites}: ${file} ${build} ${name}`,
         phase === "prepare"
             ? `${bar(0)} preparing the cases (parse)`
-            : `${bar(done)} case ${index + 1}/${cases}: ${title}${phase === "done" ? "" : `, ${phase} ${call}/${calls}`}`,
+            : `${bar(done)} case ${index + 1}/${cases}: ${title}${phase === "done" ? "" : `, ${callText(phase, call, calls)}`}`,
     );
 }
 

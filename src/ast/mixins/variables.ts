@@ -13,7 +13,8 @@ import type { AstArena } from "../arena.ts";
 import { isFused, renderValue } from "../../printer/render.ts";
 import { parseDeclarations } from "../../parser/parse.ts";
 import { parseSyntax } from "../../validation/parser/parse.ts";
-import { createValidationContext, matchAllSyntaxes } from "../../validation/match.ts";
+import { createValidationContext, matchAllSyntaxes, matchCompiledDefinition } from "../../validation/match.ts";
+import { definitionKey } from "../../validation/compiled/runtime.ts";
 import type { ValidationToken } from "../../validation/parser/types.d.ts";
 import { SourceFile } from "../../parser/source.ts";
 
@@ -714,11 +715,14 @@ export function matchesType(arena: AstArena, syntax: string | null, value: strin
     }
 
     const tokens: Token[] = arena.tokens(declaration);
+    const validation: ParserOptions = { ...options, source: validationSource };
+    // the compiled matcher of the type first (`<length>`, `<'width'>`), the interpreter when it does not accept the value
+    const key: string | null = definitionKey(syntax);
 
-    return matchAllSyntaxes(arena, parsed, createValidationContext(arena, tokens), {
-        ...options,
-        source: validationSource,
-    }).success;
+    return (
+        (key !== null && matchCompiledDefinition(arena, key, parsed, tokens, validation)) ||
+        matchAllSyntaxes(arena, parsed, createValidationContext(arena, tokens), validation).success
+    );
 }
 
 

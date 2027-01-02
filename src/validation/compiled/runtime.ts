@@ -380,14 +380,16 @@ function identValue(c: MatchContext, token: Token): string | null {
 
 /**
  * a keyword: `auto`, `solid`. the keyword is matched ignoring the case, and the token is rewritten with its canonical
- * (lowercase) spelling: `AUTO` is rendered `auto`. a token that is not an identifier does not match, except `none`,
- * which is also an image constant (`<image> | none`).
+ * spelling, the spelling of the syntax: `AUTO` is rendered `auto`, `a4` is rendered `A4` (`<page-size>`). a token that
+ * is not an identifier does not match, except `none`, which is also an image constant (`<image> | none`).
  *
  * generated as `kw("auto")`. a keyword is not traced: the trace contains the type or the property it belongs to
- * @param value the keyword, in lowercase
+ * @param value the keyword, as it is written in the syntax
  * @returns a matcher of one token
  */
 export function kw(value: string): Matcher {
+    const lower: string = lowercase(value);
+
     return (c: MatchContext, p: number): number => {
         const substituted: number = substitute(c, p);
 
@@ -395,7 +397,7 @@ export function kw(value: string): Matcher {
             return substituted;
         }
 
-        if (identValue(c, c.toks[p]) === value) {
+        if (identValue(c, c.toks[p]) === lower) {
             const canonical = c.arena.internString(value);
 
             // enforce case
@@ -411,15 +413,22 @@ export function kw(value: string): Matcher {
 }
 
 /**
- * alternative keywords: `solid | dashed | dotted`, compiled into one set lookup instead of an {@link alt} of
+ * alternative keywords: `solid | dashed | dotted`, compiled into one map lookup instead of an {@link alt} of
  * {@link kw}. the keyword is matched ignoring the case and rewritten with its canonical spelling, like {@link kw}.
  *
  * generated as `kws(["solid", "dashed", "dotted"])`. the keywords are not traced
- * @param values the keywords, in lowercase
+ * @param values the keywords, as they are written in the syntax
  * @returns a matcher of one token
  */
 export function kws(values: string[]): Matcher {
-    const set: Set<string> = new Set(values);
+    // the spelling of the syntax, by lowercase keyword: the first one wins
+    const spellings: Map<string, string> = new Map();
+
+    for (const value of values) {
+        if (!spellings.has(lowercase(value))) {
+            spellings.set(lowercase(value), value);
+        }
+    }
 
     return (c: MatchContext, p: number): number => {
         const substituted: number = substitute(c, p);
@@ -429,9 +438,10 @@ export function kws(values: string[]): Matcher {
         }
 
         const value: string | null = identValue(c, c.toks[p]);
+        const spelling: string | undefined = value === null ? undefined : spellings.get(value);
 
-        if (value !== null && set.has(value)) {
-            const canonical = c.arena.internString(value);
+        if (spelling !== undefined) {
+            const canonical = c.arena.internString(spelling);
 
             // enforce case
             if (canonical !== c.arena.stringValue[c.toks[p]]) {
@@ -1557,6 +1567,33 @@ export function compiledMatcher(key: string): Matcher | null {
     const index: number | undefined = definitions.get(key);
 
     return index === undefined ? null : definition(index);
+}
+
+/**
+ * the compiled definition of a syntax that is a single declaration, type or function (`<'border'>`, `<color>`,
+ * `<rgb()>`), null for another syntax
+ * @param syntax
+ */
+export function definitionKey(syntax: string): string | null {
+    const declaration: RegExpMatchArray | null = syntax.match(/^\s*<'([\w-]+)'>\s*$/);
+
+    if (declaration !== null) {
+        return "declarations/" + lowercase(declaration[1]);
+    }
+
+    const type: RegExpMatchArray | null = syntax.match(/^\s*<([\w-]+(?:\(\))?)>\s*$/);
+
+    if (type === null) {
+        return null;
+    }
+
+    for (const group of ["syntaxes/", "types/"]) {
+        if (compiledMatcher(group + type[1]) !== null) {
+            return group + type[1];
+        }
+    }
+
+    return null;
 }
 
 /**

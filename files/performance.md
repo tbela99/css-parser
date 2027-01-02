@@ -61,7 +61,7 @@ The `mode` option (`ParseMode`) sets how much of the css is parsed and minified.
   - `resolveImport` is not supported: the imports are kept;
   - `@charset` requires a single space before a double quoted string, it is dropped otherwise;
   - a declaration without a value is dropped, unless it is a custom property: `--a:;` is kept;
-  - a visitor parses what it visits, see below. Css modules and an explicit `validation: true` parse and validate the
+  - a visitor does not parse anything, see below. Css modules and an explicit `validation: true` parse and validate the
     css.
 
 When the modes are combined, `DEFAULT` wins over the other modes and `FAST` wins over `WHITE_SPACE`.
@@ -80,21 +80,22 @@ All the modes:
 - `WHITE_SPACE` drops only the identical declarations (`color:red;color: red`), `FAST` and `DEFAULT` drop the
   duplicate declarations.
 
-In `WHITE_SPACE`, a visitor parses what it visits:
+In `WHITE_SPACE`, a visitor does not parse anything: the handlers receive the raw nodes and the raw tokens. A raw
+value is one `Literal` token, its trimmed text: a `Value` handler receives it, a token handler of another type
+(`ColorTokenType`, ...) is not called.
 
-| Visitor | Parsed |
-|---------|--------|
-| the node handlers only: `Declaration`, `Rule`, `AtRule`, `KeyframesRule`, `KeyframesAtRule` | nothing: the handlers receive raw nodes |
-| `Value` | the values |
-| a token handler (`ColorTokenType`, ...), `All` or a function visitor | the values, the selectors and the preludes |
+The parse features parse a part into tokens, without validation. `Features.DEFAULT` and `Features.ALL` do not set
+them, the other modes ignore them:
 
-- the parsed parts are written as they are in the source, with the whitespace trimmed like the trimmed text. The
-  units, the function names and the languages of `:lang()` are normalized like `DEFAULT`: `1PX` is `1px`, `CALC(` is
-  `calc(`. The names of the properties and the media features are kept: `grid-gap` is not renamed, `min-width` is not
-  a range. Nothing is validated: `.a..b` and `@media foo bar` are kept.
-- the values of the custom properties are not parsed: `--a: foo(a) b` is trimmed, not tokenized.
-- the raw nodes have the flags `EnumAstNodeStatus.Raw` and `EnumAstNodeStatus.Unvalidated`, the parsed nodes
-  `EnumAstNodeStatus.Unvalidated`. `validateSyntax(arena, id)` parses a raw node on demand, in a walker or a visitor:
+| Feature | Parsed part |
+|---------|-------------|
+| `Features.PARSE_AT_RULE_PRELUDES` | the preludes of the at-rules |
+| `Features.PARSE_SELECTORS` | the selectors |
+| `Features.PARSE_VALUES` | the values, the custom properties excepted |
+| `Features.PARSE_CUSTOM_PROPERTIES` | the values of the custom properties |
+
+- the raw nodes have the flags `EnumAstNodeStatus.Raw` and `EnumAstNodeStatus.Unvalidated`. `validateSyntax(arena, id)`
+  parses a raw node on demand, in a walker or a visitor:
   its tokens are created and the `Raw` flag is removed, a custom property included. See
   [Parsing the raw nodes on demand](syntax.md#parsing-the-raw-nodes-on-demand).
 - the empty rules and at-rules are removed in all the modes.

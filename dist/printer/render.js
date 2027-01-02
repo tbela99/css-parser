@@ -12,8 +12,8 @@ import { pseudoElements, anglePrecision, urlTokenMatcher, isFunctionDefType, isF
 import { getAngle, convertColor } from '../syntax/color/color.js';
 import { reduceHexValue } from '../syntax/color/hex.js';
 import { isInvalidColor, hasWildCard } from '../syntax/color/utils/validate.js';
-import { EnumToken, EnumAstNodeStatus, ColorType, Features, ParseMode } from '../ast/types.js';
-import { resolveFeatures, parseMode } from '../parser/feature-options.js';
+import { EnumToken, EnumAstNodeStatus, ColorType, ParseMode, Features } from '../ast/types.js';
+import { parseMode, resolveFeatures } from '../parser/feature-options.js';
 import { SourceMap } from './sourcemap.js';
 import { isSourceMapFile, sourceMappingUrl } from '../utils/sync.js';
 import { minifyHdrNumber, minifyNumber, toPrecisionAngle, toPrecisionValue, reducegradientBackgroundPosition, reduceConicColorStops, reduceColorStops, parseColor, isColor, isIdent } from '../syntax/syntax.js';
@@ -239,25 +239,39 @@ function addSource(sourcemaps, srcId) {
     }
 }
 /**
+ * the render options of the skip modes (see {@link ParseMode.WHITE_SPACE}): the defaults of the options that are not
+ * given. the values and the colors of the parsed values are minified on request (`minifyValues`, `convertColor`)
+ */
+const skipRenderOptions = Object.freeze({
+    beautify: false,
+    minify: false,
+    minifyValues: false,
+    convertColor: false,
+    // the empty nodes are removed in all the modes: it is cheap
+    features: Features.REMOVE_EMPTY_RULES,
+    removeComments: true,
+});
+/**
  * copy of the options with the defaults of the missing options
  * @param options
  *
  * @internal
  */
 function resolveRenderOptions(options, warnings) {
-    // the skip modes (see ParseMode.WHITE_SPACE): the whitespace and the comments are removed, nothing is minified
+    // the skip modes (see ParseMode.WHITE_SPACE): the whitespace and the comments are removed, nothing is minified. they
+    // are the defaults of the options that are not given
     if (parseMode(options) & ParseMode.WHITE_SPACE) {
-        options = {
-            beautify: false,
-            ...options,
-            minify: false,
-            minifyValues: false,
-            // on request: the colors of the parsed values, see applySkipModeOptions()
-            convertColor: options.convertColor ?? false,
-            // the empty nodes are removed in all the modes: it is cheap
-            features: Features.REMOVE_EMPTY_RULES,
-            removeComments: options.removeComments ?? true,
-        };
+        options = { ...options };
+        // `minify: true` minifies the parsed values too, unless `minifyValues` is given
+        if (options.minifyValues == null && options.minify != null) {
+            options.minifyValues = !!options.minify;
+        }
+        for (const key in skipRenderOptions) {
+            if (options[key] == null) {
+                // @ts-ignore
+                options[key] = skipRenderOptions[key];
+            }
+        }
     }
     const minify = options.minify ?? true;
     const beautify = options.beautify ?? !minify;
@@ -1205,6 +1219,13 @@ function isTrimmedSpace(arena, previous, next, afterParenthesis) {
         isSlashOrStar(arena, next) ||
         isComparison(before) ||
         isComparison(after));
+}
+/**
+ * true if a token type is the `+` or the `-` of a math function: they are rendered with their spaces
+ * @param type
+ */
+function isAddOrSub(type) {
+    return type === EnumToken.Add || type === EnumToken.Sub;
 }
 /**
  * true if a token is a comparison of a media or a container range: `<`, `<=`, `>`, `>=`, `(400px <= width < 700px)`
@@ -2332,6 +2353,10 @@ function sourceText(arena, token, options, cache, reducer, errors) {
     const type = arena.dataTypes[token];
     if (type === EnumToken.WhitespaceTokenType ||
         type === EnumToken.CommentTokenType ||
+        // the names of the pseudo-classes are canonical: `:HOVER` is rendered `:hover`, see pseudoNameId()
+        type === EnumToken.PseudoClassTokenType ||
+        type === EnumToken.PseudoElementTokenType ||
+        type === EnumToken.PseudoClassFuncTokenType ||
         isFunctionDefType(type) ||
         // the colors are converted on request, see applySkipModeOptions(). `parseColor: false`: they are kept as they
         // are written
@@ -2423,8 +2448,9 @@ function renderToken(arena, token, options, cache, reducer, errors) {
         reducer = null;
     }
     options.minifyValues ??= options.minify;
-    // the skip modes: a token of the input is rendered as it is written, see EnumAstNodeStatus.SourceText
-    if (arena.flags[token] & EnumAstNodeStatus.SourceText) {
+    // the skip modes: a token of the input is rendered as it is written, see EnumAstNodeStatus.SourceText. the values
+    // are minified on request (`minifyValues: true`): the token is rendered from its value
+    if (!options.minifyValues && arena.flags[token] & EnumAstNodeStatus.SourceText) {
         const text = sourceText(arena, token, options, cache, reducer);
         if (text !== null) {
             return text;
@@ -3175,8 +3201,16 @@ function renderToken(arena, token, options, cache, reducer, errors) {
             return "[";
         case EnumToken.AttrEndTokenType:
             return "]";
-        case EnumToken.DescendantCombinatorTokenType:
         case EnumToken.WhitespaceTokenType:
+            // the skip modes, the values minified on request: `+` and `-` are rendered with their spaces, the whitespace
+            // of the source around them is not rendered, see sourceText()
+            if (options.minifyValues &&
+                arena.flags[token] & EnumAstNodeStatus.SourceText &&
+                (isAddOrSub(arena.dataTypes[arena.previousSibling[token]]) || isAddOrSub(arena.dataTypes[arena.nextSibling[token]]))) {
+                return "";
+            }
+            return " ";
+        case EnumToken.DescendantCombinatorTokenType:
             return " ";
         case EnumToken.ColonTokenType:
             return ":";

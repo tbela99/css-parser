@@ -1,20 +1,17 @@
-// parseSync() with visitors, in the default mode, in fast mode and in white space mode: the cost of the visitors is the
-// difference with the first case of the mode. in white space mode, a visitor of the nodes reads the raw nodes, a visitor of
-// the tokens parses the values
+// parseSync() with visitors, in the default mode and in fast mode: the cost of the visitors is the difference with the
+// first case of the mode. white space mode is not measured: its visitors receive the raw nodes and the raw tokens
 import { ParseMode } from "@tbela99/css-parser";
 
 export const title = "Visitors (parseSync)";
 
 export function cases(library, css) {
     const fast = modeCases(library, css, { mode: ParseMode.FAST });
-    const whiteSpace = modeCases(library, css, { mode: ParseMode.WHITE_SPACE });
 
-    // each case in the default mode, then in fast mode, then in white space mode
+    // each case in the default mode, then in fast mode
     return Object.fromEntries(
         Object.entries(modeCases(library, css, {})).flatMap(([name, fn]) => [
             [name, fn],
             [`${name}, fast mode`, fast[name]],
-            [`${name}, white space mode`, whiteSpace[name]],
         ]),
     );
 }
@@ -84,6 +81,7 @@ function modeCases({ parseSync, parseDeclarations, EnumToken }, css, options) {
                 },
             },
         }),
+        // the same text is parsed once per arena: the other calls hit the memo of the parsed declarations
         "Rule, append a declaration (parseDeclarations)": run({
             Rule: (arena, id) => {
                 calls++;

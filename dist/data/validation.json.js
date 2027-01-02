@@ -198,6 +198,8 @@ var atRules = {
 	"@position-try": {
 		syntax: " @position-try <dashed-ident> { <declaration-list> } ",
 		descriptors: {
+			"position-anchor": "<'position-anchor'>",
+			"position-area": "<'position-area'>",
 			"align-self": "<'align-self'> | anchor-center",
 			"block-size": "<'block-size'>",
 			bottom: "<'bottom'>",

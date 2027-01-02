@@ -1,6 +1,7 @@
 import type { Token, ErrorDescription, ParserOptions } from "../../@types/index.d.ts";
 import { EnumToken } from "../../ast/types.ts";
 import { pseudoElements, tokensfuncDefMap, isFunctionDefType } from "../../syntax/constants.ts";
+import { pseudoNameId } from "./selector.ts";
 import { getParsedSyntax, getSyntaxConfig } from "../../validation/config.ts";
 import { createValidationContext, matchAllSyntaxes, trimArray } from "../../validation/match.ts";
 import { ValidationSyntaxGroupEnum } from "../../validation/parser/typedef.ts";
@@ -51,7 +52,32 @@ export function parseAtRuleSupportSyntax(
 
         if (arena.dataTypes[stream[i]] === EnumToken.ColonTokenType) {
             if (arena.dataTypes[stream[i + 1]] === EnumToken.IdenTokenType) {
-                const val: string = arena.resolveString(arena.stringValue[stream[i + 1]]);
+                // a pseudo-class of `selector()` (`selector(a:HOVER)`) is case-insensitive. `(display: GRID)`: the
+                // value is kept, the name of the property is case-insensitive
+                const inSelector: boolean = stack.some(
+                    (t: Token) =>
+                        isFunctionDefType(arena.dataTypes[t]) && arena.stringEqualsIgnoreCase(arena.stringValue[t], "selector"),
+                );
+
+                if (!inSelector) {
+                    let k: number = tokens.length - 2;
+
+                    while (
+                        k >= 0 &&
+                        (arena.dataTypes[tokens[k]] === EnumToken.WhitespaceTokenType ||
+                            arena.dataTypes[tokens[k]] === EnumToken.CommentTokenType)
+                    ) {
+                        k--;
+                    }
+
+                    if (k >= 0 && arena.dataTypes[tokens[k]] === EnumToken.IdenTokenType) {
+                        arena.stringValue[tokens[k]] = arena.lowerStringId(arena.stringValue[tokens[k]]);
+                    }
+                }
+
+                const val: string = arena.resolveString(
+                    inSelector ? pseudoNameId(arena, arena.stringValue[stream[i + 1]]) : arena.stringValue[stream[i + 1]],
+                );
                 arena.dataTypes[stream[i]] = pseudoElements.includes(val)
                     ? EnumToken.PseudoElementTokenType
                     : EnumToken.PseudoClassTokenType;
@@ -70,7 +96,7 @@ export function parseAtRuleSupportSyntax(
             }
 
             if (arena.dataTypes[stream[i + 1]] === EnumToken.FunctionTokenDefType) {
-                val = ":" + arena.resolveString(arena.stringValue[stream[i + 1]]);
+                val = ":" + arena.resolveString(pseudoNameId(arena, arena.stringValue[stream[i + 1]]));
 
                 arena.dataTypes[stream[i]] =
                     lowercase(val) + "()" in getSyntaxConfig().selectors

@@ -31,7 +31,7 @@ import type { MathTypeError } from "../../syntax/color/utils/validate.ts";
 import { aliasColorSpace, isHdrColor } from "../../syntax/color/utils/color-type.ts";
 import { StringFlag } from "../../ast/strings.ts";
 import { StructuralMemo } from "../../ast/cache.ts";
-import { getAtRuleSyntax, getParsedSyntax, ValidationSyntaxRule } from "../../validation/config.ts";
+import { getAtRuleSyntax, getParsedSyntax, isDescriptorName, ValidationSyntaxRule } from "../../validation/config.ts";
 import { matchDeclarationSyntax, takeValidationTrace, trimArray, validationCache } from "../../validation/match.ts";
 import type { ValidationTrace } from "../../validation/trace.ts";
 import type { ValidationCache } from "../../validation/match.ts";
@@ -701,6 +701,58 @@ function createDeclarationNode(
 }
 
 /**
+ * true if an at-rule has at least one descriptor, see {@link isDisallowedDescriptor}
+ * @param descriptors the descriptors of the at-rule
+ */
+function hasDescriptors(descriptors: Record<string, ValidationToken[]>): boolean {
+    for (const _ in descriptors) {
+        return true;
+    }
+
+    return false;
+}
+
+/**
+ * true if a declaration exists but is not allowed in the block of an at-rule: the at-rule has descriptors and its body
+ * syntax is a `<declaration-list>` (`@font-face`, `@property`), its declarations are its descriptors. `color` is not
+ * allowed in `@font-face`, neither is `size` (a descriptor of `@page`). `foo` is unknown. the properties are allowed in a `<declaration-rule-list>` (`@page`) or a
+ * `<rule-list>` (`@container`)
+ * @param arena
+ * @param nam the name of the declaration
+ * @param parent the at-rule
+ * @param isAtRule the declaration is in the block of an at-rule
+ * @param parentNam the name of the at-rule
+ */
+export function isDisallowedDescriptor(
+    arena: AstArena,
+    nam: string,
+    parent: AstNode | Token | null,
+    isAtRule: boolean,
+    parentNam: string | null,
+): boolean {
+    if (!isAtRule || parent == null || parentNam === "import" || parentNam === "supports" || parentNam === "media") {
+        return false;
+    }
+
+    const rules: ValidationSyntaxRule | null = getAtRuleSyntax(arena, arena.name[parent as AstNode]);
+    const descriptors: Record<string, ValidationToken[]> | null = rules?.getPropertyDescriptors() ?? null;
+    const block: ValidationToken[] | null = rules?.getBlockRules() ?? null;
+
+    return (
+        descriptors != null &&
+        descriptors[nam] == null &&
+        // a user at-rule without descriptors has an empty list: its body syntax decides
+        hasDescriptors(descriptors) &&
+        // the declaration exists: a property, or the descriptor of another at-rule (`font-display` in `@counter-style`)
+        (getParsedSyntax(ValidationSyntaxGroupEnum.Declarations, nam) != null || isDescriptorName(nam)) &&
+        block !== null &&
+        block.length === 1 &&
+        block[0].typ === ValidationTokenEnum.PropertyType &&
+        (block[0] as ValidationPropertyToken).val === "declaration-list"
+    );
+}
+
+/**
  * the syntax of a declaration: the syntax of the property, or of the descriptor of the at-rule that contains it. null
  * when the property or the descriptor is not known
  * @param arena
@@ -1193,6 +1245,35 @@ export function parseDeclaration(
         arena.dataTypes[name] === EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)
             ? findUnknownUnit(arena, tokens)
             : 0;
+
+    // a declaration that is not a descriptor of an at-rule whose declarations are its descriptors: `color` in
+    // `@font-face`. it is dropped, whatever the value of `validation` and `lenient`
+    if (
+        arena.dataTypes[name] === EnumToken.IdenTokenType &&
+        !equalsIgnoreCase("composes", nam) &&
+        isDisallowedDescriptor(arena, nam, parent, isAtRule, parentNam)
+    ) {
+        const error: ErrorDescription = {
+            action: "drop",
+            message: `<declaration> not allowed in @${parentNam}`,
+            node: name,
+            // inlined: options.source!.getSourceLocation(arena.getSpanStart(name))
+            location: [options.source!.file, ...options.source!.lineStarts.getOffsets(arena.getSpanStart(name))],
+        };
+
+        if (tokens.length > 0) {
+            arena.spanLocation(name, name, tokens[tokens.length - 1]);
+        }
+
+        errors.push(error);
+        return createDeclarationNode(
+            arena,
+            name,
+            tokens,
+            EnumAstNodeStatus.Disallowed,
+            [error],
+        );
+    }
 
     // `composes` is a declaration of the CSS modules, it is parsed below: it is not validated
     // inlined: arena.typeOf(name)

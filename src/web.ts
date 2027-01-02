@@ -568,8 +568,8 @@ export function transformSync(
     }
 
     // the options of the caller are not modified: they may be reused
-    // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(parseMode(options) === ParseMode.FAST ? null : { minify: true }), ...options };
+    // the fast mode and the white space mode set the default value of minify (see fastModeOptions, skipModeOptions)
+    options = { ...(parseMode(options) === ParseMode.DEFAULT ? { minify: true } : null), ...options };
 
     const startTime: number = performance.now();
     const parseResult: ParseResult = parseSyncInput(stream, options);
@@ -957,8 +957,8 @@ export async function transform(
         }
     }
 
-    // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(parseMode(options) === ParseMode.FAST ? null : { minify: true }), ...options };
+    // the fast mode and the white space mode set the default value of minify (see fastModeOptions, skipModeOptions)
+    options = { ...(parseMode(options) === ParseMode.DEFAULT ? { minify: true } : null), ...options };
     const startTime: number = performance.now();
 
     return parseInput(stream, options).then(async (parseResult: ParseResult) => {

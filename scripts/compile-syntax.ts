@@ -66,9 +66,31 @@ type Group = "declarations" | "syntaxes" | "types";
 interface SyntaxNode {
     syntax?: string;
     alias?: string;
+    /**
+     * the syntaxes of the descriptors of an at-rule, by name
+     */
+    descriptors?: Record<string, string | { syntax: string }>;
 }
 
-const config = JSON.parse(await readFile(dataFile, "utf8")) as Record<Group, Record<string, SyntaxNode>>;
+const config = JSON.parse(await readFile(dataFile, "utf8")) as Record<Group | "atRules", Record<string, SyntaxNode>>;
+
+/**
+ * the syntax of a compiled definition: `group/name`. a descriptor is `descriptors/@at-rule/name`: its syntax is in the
+ * descriptors of the at-rule, see getSyntaxRule() in src/validation/config.ts
+ * @param name
+ */
+function definitionSyntax(name: string): string | undefined {
+    const group: string = name.slice(0, name.indexOf("/"));
+    const key: string = name.slice(name.indexOf("/") + 1);
+
+    if (group === "descriptors") {
+        const descriptor = config.atRules[key.slice(0, key.indexOf("/"))]?.descriptors?.[key.slice(key.indexOf("/") + 1)];
+
+        return typeof descriptor === "string" ? descriptor : descriptor?.syntax;
+    }
+
+    return config[group as Group][key]?.syntax;
+}
 
 /**
  * the compiled definitions: `group/name`, by index
@@ -278,7 +300,7 @@ function reference(group: Group, key: string): string {
 function base(syntax: ValidationToken): string {
     switch (syntax.typ) {
         case ValidationTokenEnum.Keyword:
-            return `kw(${json((syntax as ValidationToken & { val: string }).val.toLowerCase())})`;
+            return `kw(${json((syntax as ValidationToken & { val: string }).val)})`;
 
         case ValidationTokenEnum.PipeToken: {
             const alternatives: ValidationToken[][] = (syntax as ValidationPipeToken).chi.map((alternative) =>
@@ -299,7 +321,7 @@ function base(syntax: ValidationToken): string {
                         alternative[0].range == null,
                 )
             ) {
-                return `kws(${json(alternatives.map((alternative) => (alternative[0] as unknown as { val: string }).val.toLowerCase()))})`;
+                return `kws(${json(alternatives.map((alternative) => (alternative[0] as unknown as { val: string }).val))})`;
             }
 
             return `alt([${alternatives.map(sequence).join(", ")}])`;
@@ -426,11 +448,17 @@ for (const group of groups) {
     }
 }
 
+// the descriptors of the at-rules: `descriptors/@font-face/font-display`, validated by parseDeclaration()
+for (const atRule of Object.keys(config.atRules).sort()) {
+    for (const descriptor of Object.keys(config.atRules[atRule].descriptors ?? {}).sort()) {
+        keys.push("descriptors/" + atRule + "/" + descriptor);
+        indexes.set(keys[keys.length - 1], keys.length - 1);
+    }
+}
+
 for (let index = 0; index < keys.length; index++) {
     const name: string = keys[index];
-    const group: Group = name.slice(0, name.indexOf("/")) as Group;
-    const key: string = name.slice(name.indexOf("/") + 1);
-    const syntax: string | undefined = config[group][key]?.syntax;
+    const syntax: string | undefined = definitionSyntax(name);
     let matcher: string;
 
     try {

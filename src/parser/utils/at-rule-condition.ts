@@ -1,6 +1,6 @@
 import type { ParserOptions, Token } from "../../@types/index.d.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
-import { EnumToken, ParseMode } from "../../ast/types.ts";
+import { EnumAstNodeStatus, EnumToken, ParseMode } from "../../ast/types.ts";
 import { parseMode } from "../feature-options.ts";
 import { isFunctionType } from "../../syntax/constants.ts";
 import { getMFInfo } from "../../validation/match.ts";
@@ -681,4 +681,26 @@ function minifyMediaQuery(arena: AstArena, tokens: Token[]): Token[] {
     }
 
     return result === query ? tokens : [list[0], arena.createToken(EnumToken.WhitespaceTokenType), result];
+}
+
+/**
+ * the canonical spelling of the name of a media feature or a container feature: the names are case-insensitive,
+ * `(MIN-WIDTH: 1px)` is `(min-width: 1px)`. a custom name (`--Name`) and a token that is not an identifier are kept. in
+ * {@link ParseMode.WHITE_SPACE}, the name is rendered from its value, see {@link EnumAstNodeStatus.SourceText}
+ * @param arena
+ * @param token
+ * @internal
+ */
+export function canonicalFeatureName(arena: AstArena, token: Token): void {
+    if (arena.dataTypes[token] !== EnumToken.IdenTokenType) {
+        return;
+    }
+
+    const id: number = arena.stringValue[token];
+    const lower: number = arena.lowerStringId(id);
+
+    if (lower !== id) {
+        arena.stringValue[token] = lower;
+        arena.flags[token] &= ~EnumAstNodeStatus.SourceText;
+    }
 }

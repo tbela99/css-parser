@@ -9,10 +9,10 @@ import { TokenField } from '../ast/arena.js';
 import { matchesCalcType } from './calc-type.js';
 import { canonicalValue } from '../ast/math/expression.js';
 import { ArenaMemos } from '../ast/cache.js';
-import { getParsedSyntax, userSyntaxCount, userSyntax, syntaxKey, userTypeSyntax, userSelectorSyntaxes, hasSyntax, normalizeLanguageTag, isMediaFeature, getSyntax, mediaFeatureDefinitions, getSyntaxConfig } from './config.js';
+import { getParsedSyntax, userSyntaxCount, userSyntax, userTypeSyntax, syntaxKey, userSelectorSyntaxes, hasSyntax, normalizeLanguageTag, isMediaFeature, getSyntax, mediaFeatureDefinitions, getSyntaxConfig } from './config.js';
 import { EnumToken, ColorType } from '../ast/types.js';
 import { ValidationTokenEnum, ValidationSyntaxGroupEnum, MediaFeatureType } from './parser/typedef.js';
-import { isFunctionDefType, isFunctionType, funcLike, isImageConstant, tokensfuncDefMap, isWildCardType, mFLT, mFGT } from '../syntax/constants.js';
+import { isWildCardType, isFunctionDefType, isFunctionType, funcLike, isImageConstant, tokensfuncDefMap, mFLT, mFGT } from '../syntax/constants.js';
 import { isIdent, isValidColor, getColorStatus, findUnknownUnit } from '../syntax/syntax.js';
 import { ColorStatus } from '../syntax/color/utils/validate.js';
 import { parseNth } from '../parser/utils/nth.js';
@@ -931,6 +931,10 @@ function matchSelectorSyntax(arena, stream, errors, options, nested = true) {
                         stack.pop();
                         break;
                     }
+                    // the modifier is case-insensitive, rendered in lowercase: `[a="b" I]` is `[a="b" i]`
+                    if (arena.dataTypes[slice[0]] === EnumToken.IdenTokenType) {
+                        arena.stringValue[slice[0]] = arena.lowerStringId(arena.stringValue[slice[0]]);
+                    }
                     if (arena.dataTypes[slice[0]] !== EnumToken.IdenTokenType ||
                         (arena.resolveString(arena.stringValue[slice[0]]) !== "i" &&
                             arena.resolveString(arena.stringValue[slice[0]]) !== "s")) {
@@ -1423,6 +1427,136 @@ function compiledVerdict(arena, syntaxes, tokens, options) {
  */
 let validationTrace = null;
 /**
+ * true if `none` is a <custom-ident> in the definition being validated: `none` is special only when the definition lists
+ * it as a keyword. `font-family: none` and `grid-row-start: none` are identifiers, `transition-property: none, a` is
+ * invalid. set by the validation of a definition (see {@link enterDefinition}), it is the value of the outermost one
+ */
+let noneIsIdent = false;
+/**
+ * the number of definitions being validated, see {@link enterDefinition}. the syntaxes matched inside a definition are
+ * the syntaxes it references
+ */
+let definitionDepth = 0;
+/**
+ * start the validation of a definition: {@link noneIsIdent} is set by the outermost definition. the validation is ended
+ * with {@link leaveDefinition}
+ * @param syntaxes the definition
+ * @returns the value of noneIsIdent to restore
+ */
+function enterDefinition(syntaxes) {
+    const outer = noneIsIdent;
+    if (definitionDepth++ === 0 && syntaxes != null) {
+        noneIsIdent = !definesNone(syntaxes);
+    }
+    return outer;
+}
+/**
+ * end the validation of a definition, see {@link enterDefinition}
+ * @param outer the value returned by enterDefinition()
+ */
+function leaveDefinition(outer) {
+    definitionDepth--;
+    noneIsIdent = outer;
+}
+/**
+ * the definitions that list `none` as a keyword, see {@link definesNone}
+ */
+const noneDefinitions = new WeakMap();
+/**
+ * true if a definition lists `none` as a keyword, in its own syntax: the referenced syntaxes are not searched.
+ * `transition-property: none | <single-transition-property>#` lists it, `grid-row-start: <grid-line>` does not. a
+ * syntax that is a reference (`<'transition-property'>`, see matchSyntax()) is the definition it references
+ * @param syntaxes the definition
+ */
+function definesNone(syntaxes) {
+    let result = noneDefinitions.get(syntaxes);
+    if (result === undefined) {
+        const referenced = referencedDefinition(syntaxes);
+        if (referenced !== null) {
+            result = definesNone(referenced);
+            noneDefinitions.set(syntaxes, result);
+            return result;
+        }
+        const visited = new Set();
+        const search = (value) => {
+            if (value == null || typeof value !== "object" || visited.has(value)) {
+                return false;
+            }
+            visited.add(value);
+            if (Array.isArray(value)) {
+                return value.some(search);
+            }
+            const token = value;
+            if (token.typ === ValidationTokenEnum.Keyword && equalsIgnoreCase(token.val, "none")) {
+                return true;
+            }
+            return Object.values(value).some(search);
+        };
+        result = search(syntaxes);
+        noneDefinitions.set(syntaxes, result);
+    }
+    return result;
+}
+/**
+ * the definition referenced by a syntax that is a single reference without a multiplier: `<'transition-property'>` is
+ * the syntax of `transition-property`, `<grid-line>` the syntax of the type. null for another syntax, or a built-in type
+ * (`<length>`)
+ * @param syntaxes
+ */
+function referencedDefinition(syntaxes) {
+    if (syntaxes.length !== 1) {
+        return null;
+    }
+    const token = syntaxes[0];
+    if ((token.typ !== ValidationTokenEnum.DeclarationType && token.typ !== ValidationTokenEnum.PropertyType) ||
+        token.isList ||
+        token.isRepeatable ||
+        token.isRepeatableAtLeastOnce ||
+        token.isOptional ||
+        token.match != null ||
+        token.range != null) {
+        return null;
+    }
+    const referenced = getParsedSyntax(token.typ === ValidationTokenEnum.DeclarationType
+        ? ValidationSyntaxGroupEnum.Declarations
+        : ValidationSyntaxGroupEnum.Syntaxes, token.val);
+    return referenced === syntaxes ? null : referenced;
+}
+/**
+ * match the tokens of a value with the compiled matcher of a definition, the interpreter is not used: see
+ * {@link compiledVerdict}. `none` is a keyword or an identifier of the definition, see {@link enterDefinition}
+ * @param arena
+ * @param key the definition, `group/name` (see {@link syntaxKey})
+ * @param syntaxes the syntax being validated
+ * @param tokens the value tokens
+ * @param options
+ * @returns true if the value is valid, false if the interpreter must validate it: the definition is not compiled, the
+ * value contains a substitution function that the compiled matcher does not match, or the compiled matcher rejects it
+ */
+function matchCompiledDefinition(arena, key, syntaxes, tokens, options) {
+    const matcher = compiledMatcher(key);
+    if (matcher === null) {
+        return false;
+    }
+    encodingLength = 0;
+    encodingHash = 0x811c9dc5;
+    encodingBail = false;
+    encodingSubstitution = false;
+    for (let i = 0; i < tokens.length; i++) {
+        encodeToken(arena, tokens[i]);
+    }
+    if (encodingBail) {
+        return false;
+    }
+    const outer = enterDefinition(syntaxes);
+    try {
+        return matchCompiled(arena, matcher, tokens, options);
+    }
+    finally {
+        leaveDefinition(outer);
+    }
+}
+/**
  * the trace of the last value validated by {@link matchDeclarationSyntax} (see `Features.TRACE_VALIDATION`), null when
  * it was not traced. the trace is returned once
  */
@@ -1461,6 +1595,23 @@ function matchDeclarationSyntax(arena, syntaxes, tokens, options) {
  * @param options
  */
 function matchDefinition(arena, syntaxes, tokens, options) {
+    const outer = enterDefinition(syntaxes);
+    try {
+        return validateDefinition(arena, syntaxes, tokens, options);
+    }
+    finally {
+        leaveDefinition(outer);
+    }
+}
+/**
+ * {@link matchDefinition}, once `none` is known to be a keyword or an identifier of the definition, see
+ * {@link enterDefinition}
+ * @param arena
+ * @param syntaxes
+ * @param tokens
+ * @param options
+ */
+function validateDefinition(arena, syntaxes, tokens, options) {
     validationTrace = null;
     encodingLength = 0;
     encodingHash = 0x811c9dc5;
@@ -1555,6 +1706,23 @@ function matchDefinition(arena, syntaxes, tokens, options) {
  * @returns true if the value is valid
  */
 function isValidDeclarationValue(arena, syntaxes, declaration, options) {
+    const outer = enterDefinition(syntaxes);
+    try {
+        return isValidValue(arena, syntaxes, declaration, options);
+    }
+    finally {
+        leaveDefinition(outer);
+    }
+}
+/**
+ * {@link isValidDeclarationValue}, once `none` is known to be a keyword or an identifier of the definition, see
+ * {@link enterDefinition}
+ * @param arena
+ * @param syntaxes
+ * @param declaration
+ * @param options
+ */
+function isValidValue(arena, syntaxes, declaration, options) {
     encodingLength = 0;
     encodingHash = 0x811c9dc5;
     encodingBail = false;
@@ -1640,6 +1808,8 @@ function matchAllSyntaxes(arena, syntaxes, context, options) {
     const length = visitedLength;
     // the result object is passed to the matching functions, which fill it
     const out = createMatch();
+    // the outermost call validates a definition, see enterDefinition()
+    const outer = enterDefinition(syntaxes);
     let result;
     visitedBase = visitedLength;
     try {
@@ -1648,6 +1818,7 @@ function matchAllSyntaxes(arena, syntaxes, context, options) {
     finally {
         visitedBase = base;
         visitedLength = length;
+        leaveDefinition(outer);
     }
     if (syntaxes != null && result.success && result.syntaxToken != null) {
         const index = syntaxes.indexOf(result.syntaxToken);
@@ -3155,7 +3326,8 @@ function matchType(arena, property, context, options) {
             // inlined: arena.typeOf(token)
             if (success && arena.dataTypes[token] === EnumToken.IdenTokenType) {
                 const val = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
-                success = "none" !== val && !allValues.includes(val);
+                // `none` is a keyword when the definition lists it, an identifier otherwise, see noneIsIdent
+                success = (noneIsIdent || "none" !== val) && !allValues.includes(val);
             }
             break;
         case "any-value": {
@@ -3749,4 +3921,4 @@ function matchRepeatableSyntax(arena, syntax, context, options) {
     };
 }
 
-export { ValidationTokenContext, createValidationContext, funcTypes, getMFInfo, isCssWideKeyword, isMFValue, isValidDeclarationValue, isValidSubstitution, matchAllSyntaxes, matchDeclarationSyntax, matchOccurenceSyntax, matchProperty, matchSelectorSyntax, matchSimpleSelector, resetKeywordValues, selectorFunctionSyntax, takeValidationTrace, trimArray, validationCache, withoutCommaWhitespace };
+export { ValidationTokenContext, createValidationContext, funcTypes, getMFInfo, isCssWideKeyword, isMFValue, isValidDeclarationValue, isValidSubstitution, matchAllSyntaxes, matchCompiledDefinition, matchDeclarationSyntax, matchOccurenceSyntax, matchProperty, matchSelectorSyntax, matchSimpleSelector, resetKeywordValues, selectorFunctionSyntax, takeValidationTrace, trimArray, validationCache, withoutCommaWhitespace };

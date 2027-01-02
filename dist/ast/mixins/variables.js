@@ -9,7 +9,8 @@ import { EnumToken, EnumAstNodeStatus } from '../types.js';
 import { renderValue, isFused } from '../../printer/render.js';
 import { parseDeclarations } from '../../parser/parse.js';
 import { parseSyntax } from '../../validation/parser/parse.js';
-import { matchAllSyntaxes, createValidationContext } from '../../validation/match.js';
+import { matchCompiledDefinition, matchAllSyntaxes, createValidationContext } from '../../validation/match.js';
+import { definitionKey } from '../../validation/compiled/runtime.js';
 import { SourceFile } from '../../parser/source.js';
 
 /**
@@ -480,10 +481,11 @@ function matchesType(arena, syntax, value, options) {
         return false;
     }
     const tokens = arena.tokens(declaration);
-    return matchAllSyntaxes(arena, parsed, createValidationContext(arena, tokens), {
-        ...options,
-        source: validationSource,
-    }).success;
+    const validation = { ...options, source: validationSource };
+    // the compiled matcher of the type first (`<length>`, `<'width'>`), the interpreter when it does not accept the value
+    const key = definitionKey(syntax);
+    return ((key !== null && matchCompiledDefinition(arena, key, parsed, tokens, validation)) ||
+        matchAllSyntaxes(arena, parsed, createValidationContext(arena, tokens), validation).success);
 }
 /**
  * custom properties of the rule the `@apply` rule belongs to: the declarations of the nearest style rule and of the

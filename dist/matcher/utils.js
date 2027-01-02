@@ -8,10 +8,9 @@
 import { EnumToken, Features } from '../ast/types.js';
 import { parseTextStatements } from '../parser/parse.js';
 import { SourceFile } from '../parser/source.js';
-import { lowercase } from '../parser/utils/text.js';
-import { traceValid, compiledMatcher } from '../validation/compiled/runtime.js';
+import { definitionKey, traceValid } from '../validation/compiled/runtime.js';
 import { resolveTrace } from '../validation/trace.js';
-import { matchAllSyntaxes, createValidationContext } from '../validation/match.js';
+import { matchCompiledDefinition, matchAllSyntaxes, createValidationContext } from '../validation/match.js';
 import { hasSyntax, isDefined } from '../validation/config.js';
 import { ValidationTokenEnum, ValidationSyntaxGroupEnum } from '../validation/parser/typedef.js';
 import { parseSyntax } from '../validation/parser/parse.js';
@@ -64,27 +63,6 @@ function checkReferences(tokens) {
             }
         }
     }
-}
-/**
- * the compiled definition of a syntax that is a single declaration, type or function (`<'border'>`, `<color>`,
- * `<rgb()>`), null for another syntax
- * @param syntax
- */
-function definitionKey(syntax) {
-    const declaration = syntax.match(/^\s*<'([\w-]+)'>\s*$/);
-    if (declaration !== null) {
-        return "declarations/" + lowercase(declaration[1]);
-    }
-    const type = syntax.match(/^\s*<([\w-]+(?:\(\))?)>\s*$/);
-    if (type === null) {
-        return null;
-    }
-    for (const group of ["syntaxes/", "types/"]) {
-        if (compiledMatcher(group + type[1]) !== null) {
-            return group + type[1];
-        }
-    }
-    return null;
 }
 /**
  * the source file of the tokens of an arena: the errors are located in it
@@ -146,10 +124,15 @@ function isDroppedNode(parsed, node) {
  * @param options
  */
 function match(arena, syntax, key, syntaxes, tokens, options) {
-    const result = matchAllSyntaxes(arena, syntaxes, createValidationContext(arena, tokens), options);
+    key ??= syntax === null ? null : definitionKey(syntax);
+    // the compiled matcher of the definition first, the interpreter when it does not accept the value: a value that
+    // matches a user syntax (see addUserSyntax()), a substitution function, a syntax that is not compiled
+    const result = key !== null && matchCompiledDefinition(arena, key, syntaxes, tokens, options)
+        ? null
+        : matchAllSyntaxes(arena, syntaxes, createValidationContext(arena, tokens), options);
+    const valid = result === null || result.success;
     let trace = null;
-    if (result.success && options.traceValidation === true) {
-        key ??= syntax === null ? null : definitionKey(syntax);
+    if (valid && options.traceValidation === true) {
         if (key !== null) {
             const shared = traceValid(arena, key, tokens, options);
             trace = shared === null ? null : resolveTrace(arena, tokens, shared, null);
@@ -172,8 +155,8 @@ function match(arena, syntax, key, syntaxes, tokens, options) {
         }
     }
     return {
-        valid: result.success,
-        errors: result.success ? [] : result.errors,
+        valid,
+        errors: result === null || result.success ? [] : result.errors,
         arena,
         tokens,
         trace,
@@ -191,4 +174,4 @@ function nodeTokens(arena, id) {
     return arena.dataTypes[id] === EnumToken.DeclarationNodeType ? arena.tokens(id) : [id];
 }
 
-export { definitionKey, isDroppedNode, match, nodeTokens, parseText, sourceOf, syntaxTokens, validationOptions };
+export { isDroppedNode, match, nodeTokens, parseText, sourceOf, syntaxTokens, validationOptions };

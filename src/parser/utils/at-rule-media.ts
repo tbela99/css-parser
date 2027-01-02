@@ -1,4 +1,5 @@
 import { parseMode } from "../feature-options.ts";
+import { canonicalFeatureName } from "./at-rule-condition.ts";
 import type { ErrorDescription, ParserOptions, Token } from "../../@types/index.d.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
 import { EnumToken, Features, ParseMode } from "../../ast/types.ts";
@@ -511,6 +512,9 @@ export function parseMediaqueryList(
                                         arena.dataTypes[n] !== EnumToken.CommentTokenType,
                                 );
 
+                                // the name of the feature is case-insensitive, rendered in lowercase: `(1px < WIDTH < 2px)`
+                                canonicalFeatureName(arena, filteredNames[0]);
+
                                 const name: string = arena.resolveString(arena.stringValue[filteredNames[0]]);
                                 const mfInfo = getMFInfo(name);
 
@@ -660,6 +664,9 @@ export function parseMediaqueryList(
                                     arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
                                     arena.dataTypes[n] !== EnumToken.CommentTokenType,
                             );
+
+                            // the name of the feature is case-insensitive, rendered in lowercase: `(MIN-WIDTH: 1px)`
+                            canonicalFeatureName(arena, filteredNames[0]);
 
                             const name: string = arena.resolveString(arena.stringValue[filteredNames[0]]);
 

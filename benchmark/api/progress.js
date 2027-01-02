@@ -20,13 +20,28 @@ export function bar(fraction, width = 30) {
 }
 
 /**
- * the fraction of a measure that is done before a call: the warm up calls count for half of it
+ * the fraction of a measure that is done before a call: the warm up calls count for half of it. the measured calls go
+ * on until the duration is over: their part is the calls done or the duration that is over, the larger
  * @param phase "warm up" or "run"
  * @param call the call, from 1
- * @param calls the number of calls of the phase
+ * @param calls the minimum number of calls of the phase
+ * @param elapsed the fraction of the duration that is over, see measure()
  */
-export function callFraction(phase, call, calls) {
-    return phase === "warm up" ? ((call - 1) / calls) * 0.5 : 0.5 + Math.min(1, (call - 1) / calls) * 0.5;
+export function callFraction(phase, call, calls, elapsed = 0) {
+    return phase === "warm up"
+        ? ((call - 1) / calls) * 0.5
+        : 0.5 + Math.max(Math.min(1, (call - 1) / calls), Math.min(1, elapsed)) * 0.5;
+}
+
+/**
+ * the text of a call: `run 2/5`. past the minimum number of calls, the calls go on until the duration is over:
+ * `run 47 (at least 3)`
+ * @param phase "warm up" or "run"
+ * @param call the call, from 1
+ * @param calls the minimum number of calls of the phase
+ */
+export function callText(phase, call, calls) {
+    return call <= calls ? `${phase} ${call}/${calls}` : `${phase} ${call} (at least ${calls})`;
 }
 
 /**

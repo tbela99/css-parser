@@ -320,8 +320,8 @@ function transformSync(...args) {
     }
     // the options of the caller are not modified: they may be reused
     options = { ...options };
-    // the fast mode sets the default value of minify (see fastModeOptions)
-    if (options.minify == null && parseMode(options) !== ParseMode.FAST) {
+    // the fast mode and the white space mode set the default value of minify (see fastModeOptions, skipModeOptions)
+    if (options.minify == null && parseMode(options) === ParseMode.DEFAULT) {
         options.minify = true;
     }
     const startTime = performance.now();
@@ -527,8 +527,8 @@ async function transform(...args) {
     }
     // the options of the caller are not modified: they may be reused
     options = { ...options };
-    // the fast mode sets the default value of minify (see fastModeOptions)
-    if (options.minify == null && parseMode(options) !== ParseMode.FAST) {
+    // the fast mode and the white space mode set the default value of minify (see fastModeOptions, skipModeOptions)
+    if (options.minify == null && parseMode(options) === ParseMode.DEFAULT) {
         options.minify = true;
     }
     const startTime = performance.now();

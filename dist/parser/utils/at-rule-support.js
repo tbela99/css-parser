@@ -6,7 +6,8 @@
 	License: MIT
  */
 import { EnumToken } from '../../ast/types.js';
-import { pseudoElements, isFunctionDefType, tokensfuncDefMap } from '../../syntax/constants.js';
+import { isFunctionDefType, pseudoElements, tokensfuncDefMap } from '../../syntax/constants.js';
+import { pseudoNameId, minifyNthExpression } from './selector.js';
 import { getSyntaxConfig, getParsedSyntax } from '../../validation/config.js';
 import { trimArray, matchAllSyntaxes, createValidationContext } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
@@ -14,7 +15,6 @@ import { parseDeclaration } from './declaration.js';
 import { matchOperatorFunction } from './at-rule-generic.js';
 import { isNthFunction } from './nth.js';
 import { lowercase } from './text.js';
-import { minifyNthExpression } from './selector.js';
 import { TokenField } from '../../ast/arena.js';
 
 /**
@@ -46,7 +46,21 @@ function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
         tokens.push(stream[i]);
         if (arena.dataTypes[stream[i]] === EnumToken.ColonTokenType) {
             if (arena.dataTypes[stream[i + 1]] === EnumToken.IdenTokenType) {
-                const val = arena.resolveString(arena.stringValue[stream[i + 1]]);
+                // a pseudo-class of `selector()` (`selector(a:HOVER)`) is case-insensitive. `(display: GRID)`: the
+                // value is kept, the name of the property is case-insensitive
+                const inSelector = stack.some((t) => isFunctionDefType(arena.dataTypes[t]) && arena.stringEqualsIgnoreCase(arena.stringValue[t], "selector"));
+                if (!inSelector) {
+                    let k = tokens.length - 2;
+                    while (k >= 0 &&
+                        (arena.dataTypes[tokens[k]] === EnumToken.WhitespaceTokenType ||
+                            arena.dataTypes[tokens[k]] === EnumToken.CommentTokenType)) {
+                        k--;
+                    }
+                    if (k >= 0 && arena.dataTypes[tokens[k]] === EnumToken.IdenTokenType) {
+                        arena.stringValue[tokens[k]] = arena.lowerStringId(arena.stringValue[tokens[k]]);
+                    }
+                }
+                const val = arena.resolveString(inSelector ? pseudoNameId(arena, arena.stringValue[stream[i + 1]]) : arena.stringValue[stream[i + 1]]);
                 arena.dataTypes[stream[i]] = pseudoElements.includes(val)
                     ? EnumToken.PseudoElementTokenType
                     : EnumToken.PseudoClassTokenType;
@@ -58,7 +72,7 @@ function parseAtRuleSupportSyntax(arena, stream, context, options = {}) {
                 continue;
             }
             if (arena.dataTypes[stream[i + 1]] === EnumToken.FunctionTokenDefType) {
-                val = ":" + arena.resolveString(arena.stringValue[stream[i + 1]]);
+                val = ":" + arena.resolveString(pseudoNameId(arena, arena.stringValue[stream[i + 1]]));
                 arena.dataTypes[stream[i]] =
                     lowercase(val) + "()" in getSyntaxConfig().selectors
                         ? EnumToken.PseudoClassFunctionTokenDefType

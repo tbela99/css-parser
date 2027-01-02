@@ -10,7 +10,7 @@ import cssnano from "cssnano";
 import * as csso from "csso";
 import * as csstree from "css-tree";
 import * as esbuild from "esbuild";
-import { transform } from "lightningcss";
+import { Features, transform } from "lightningcss";
 import { minify } from "@stacksjs/ts-css";
 import { transform as yukuTransform } from "yuku-css";
 import { ParseMode, transformSync as tbelaDevTransform } from "@tbela99/css-parser";
@@ -141,6 +141,19 @@ export const minifiers = [
             tbelaDevNApiTransform({
                 input: Buffer.from(css),
                 ...whiteSpaceSettings,
+            }).code,
+    },
+    {
+        id: "css-parser-napi-ws-color",
+        url: versions["css-parser-napi"].url,
+        label: `@tbela99/css-parser-napi (white space + color) - ${versions["css-parser-napi"].version}`,
+        title: `settings: ${JSON.stringify(whiteSpaceSettings)}`,
+        minify: (css) =>
+            tbelaDevNApiTransform({
+                input: Buffer.from(css),
+                ...whiteSpaceSettings,
+                features: Features.PARSE_VALUES,
+                convertColor: true
             }).code,
     },
     {

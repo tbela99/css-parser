@@ -96,16 +96,22 @@ export function resolveFeatures(
 const parseModeFlags: number = ParseMode.WHITE_SPACE | ParseMode.FAST | ParseMode.DEFAULT;
 
 /**
+ * the parse features of the skip modes, see {@link ParseMode.WHITE_SPACE}: they are kept by {@link applySkipModeOptions}
+ * @internal
+ */
+export const skipModeFeatures: number =
+    Features.PARSE_AT_RULE_PRELUDES | Features.PARSE_SELECTORS | Features.PARSE_VALUES | Features.PARSE_CUSTOM_PROPERTIES;
+
+/**
  * the settings of the skip modes (see {@link ParseMode.WHITE_SPACE}): the css is not validated nor minified, the colors
- * are not parsed unless they are converted (see {@link applySkipModeOptions}). they replace the options, except an
- * explicit `validation: true`
+ * are not parsed unless they are converted (see {@link applySkipModeOptions}). they are the defaults of the options:
+ * an option that is given is kept
  */
 export const skipModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
     minify: false,
     minifyValues: false,
     convertColor: false,
     validation: false,
-    parseColor: false,
     resolveImport: false,
     mergeRules: MergeRulesEnum.None,
     // the empty nodes are removed in all the modes: it is cheap
@@ -113,20 +119,32 @@ export const skipModeOptions: Readonly<ParserSyncOptions> = Object.freeze({
 });
 
 /**
- * apply the settings of the skip modes (see {@link skipModeOptions}). the colors are converted on request
- * (`convertColor`): the colors of the parsed values are parsed, the raw nodes are rendered as they are written. an
- * explicit `validation: true` is kept
- * @param options
+ * apply the settings of the skip modes (see {@link skipModeOptions}) to the options that are not given. the colors are
+ * parsed when they are converted (`convertColor`), unless `parseColor` is given
+ * @param options the options of the parse, the defaults merged
+ * @param given the options of the caller: an option that is set is kept
  *
  * @internal
  */
-export function applySkipModeOptions(options: Omit<ParserSyncOptions, "visitor"> & Pick<RenderOptions, "convertColor">): void {
-    const convertColor: boolean | ColorType = options.convertColor ?? false;
+export function applySkipModeOptions(
+    options: Omit<ParserSyncOptions, "visitor"> & Pick<RenderOptions, "convertColor" | "minifyValues">,
+    given: Omit<ParserSyncOptions, "visitor"> & Pick<RenderOptions, "convertColor" | "minifyValues">,
+): void {
+    for (const key in skipModeOptions) {
+        if (given[key as keyof typeof given] == null) {
+            // @ts-ignore
+            options[key] = skipModeOptions[key as keyof typeof skipModeOptions];
+        }
+    }
 
-    // an explicit `validation: true` wins: the css is parsed and validated, see skipFlags()
-    const validation: boolean = options.validation === true;
+    // `minify: true` minifies the parsed values too, unless `minifyValues` is given
+    if (given.minifyValues == null && given.minify != null) {
+        options.minifyValues = !!given.minify;
+    }
 
-    Object.assign(options, skipModeOptions, { convertColor, parseColor: convertColor !== false, validation });
+    if (given.parseColor == null) {
+        options.parseColor = options.convertColor != null && options.convertColor !== false;
+    }
 }
 
 /**
@@ -207,6 +225,11 @@ export function resolveMode(options: Pick<ParserSyncOptions, "mode" | "fastMode"
  */
 export function renderFeatures<T extends Parameters<typeof resolveFeatures>[0]>(options: T): T {
     const renderOptions: T = { ...options };
+
+    // the skip modes: the features of skipModeOptions when they are not given
+    if (renderOptions.features == null && parseMode(renderOptions) === ParseMode.WHITE_SPACE) {
+        renderOptions.features = skipModeOptions.features;
+    }
 
     resolveFeatures(renderOptions);
     renderOptions.features = renderOptions.features! & ~Features.EXPAND_NESTING_RULES;

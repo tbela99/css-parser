@@ -314,8 +314,8 @@ function transformSync(...args) {
         validateSyncArguments(options);
     }
     // the options of the caller are not modified: they may be reused
-    // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(parseMode(options) === ParseMode.FAST ? null : { minify: true }), ...options };
+    // the fast mode and the white space mode set the default value of minify (see fastModeOptions, skipModeOptions)
+    options = { ...(parseMode(options) === ParseMode.DEFAULT ? { minify: true } : null), ...options };
     const startTime = performance.now();
     const parseResult = parseSyncInput(stream, options);
     let mapping = null;
@@ -484,8 +484,8 @@ async function transform(...args) {
             [stream, options.inputs] = splitInputs(input, options.src);
         }
     }
-    // the fast mode sets the default value of minify (see fastModeOptions)
-    options = { ...(parseMode(options) === ParseMode.FAST ? null : { minify: true }), ...options };
+    // the fast mode and the white space mode set the default value of minify (see fastModeOptions, skipModeOptions)
+    options = { ...(parseMode(options) === ParseMode.DEFAULT ? { minify: true } : null), ...options };
     const startTime = performance.now();
     return parseInput(stream, options).then(async (parseResult) => {
         // the file of the input source map is loaded here, the other input source maps are read by render()

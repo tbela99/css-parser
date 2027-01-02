@@ -172,10 +172,10 @@ export function run(describe, expect, it, transform, parse, render, dirname, rea
                 );
             }
 
-            // the name of the function is case insensitive
-            expect(transformSync(".a:NTH-CHILD(n + 3){color:red}").code).equals(".a:NTH-CHILD(n+3){color:red}");
+            // the name of the function is case insensitive: it is rendered in its canonical spelling
+            expect(transformSync(".a:NTH-CHILD(n + 3){color:red}").code).equals(".a:nth-child(n+3){color:red}");
             expect(transformSync("@supports selector(:NTH-CHILD(n + 3)){.a{color:red}}").code).equals(
-                "@supports selector(:NTH-CHILD(n+3)){.a{color:red}}",
+                "@supports selector(:nth-child(n+3)){.a{color:red}}",
             );
         });
 

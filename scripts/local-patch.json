@@ -111,6 +111,8 @@
       "syntax": " @position-try <dashed-ident> { <declaration-list> } ",
       "comment": "replace @position-try syntax",
       "descriptors": {
+        "position-anchor": "<'position-anchor'>",
+        "position-area": "<'position-area'>",
         "top": "<'top'>",
         "left": "<'left'>",
         "bottom": "<'bottom'>",

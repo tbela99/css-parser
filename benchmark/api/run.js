@@ -33,8 +33,8 @@ for (const [suite, name] of names.entries()) {
         const start = performance.now();
         const event = { suite, name, index, cases: entries.length, title };
 
-        results[name][title] = measure(fn, duration, warmup, runs, (phase, call, calls) =>
-            report({ ...event, phase, call, calls }),
+        results[name][title] = measure(fn, duration, warmup, runs, (phase, call, calls, elapsed) =>
+            report({ ...event, phase, call, calls, elapsed }),
         );
         report({ ...event, phase: "done", time: performance.now() - start });
     }

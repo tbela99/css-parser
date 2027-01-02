@@ -484,10 +484,10 @@ h1 { font-size: 2em }
                 [true, true, true, true],
                 ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px}",
             ]);
-            // a `Value` visitor parses the values, the custom properties stay raw
+            // a visitor does not parse: a `Value` visitor receives the raw values
             expect(await append(ParseMode.WHITE_SPACE, { Value() {} })).deep.equals([
-                [false, false, true, false],
-                ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px)}",
+                [true, true, true, true],
+                ".a{x:y;color:#ff0000;margin:0px 0px;--c:;width:calc(1px + 2px}",
             ]);
             expect(await append(ParseMode.DEFAULT)).deep.equals([
                 [false, false, false, false],

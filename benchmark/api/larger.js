@@ -27,7 +27,7 @@ import { parseArgs, promisify } from "node:util";
 import { ParseMode } from "@tbela99/css-parser";
 import { builds } from "./builds.js";
 import { measure } from "./measure.js";
-import { bar, callFraction, clear, draw, readProgress, report, terminal } from "./progress.js";
+import { bar, callFraction, callText, clear, draw, readProgress, report, terminal } from "./progress.js";
 import { printTable } from "./table.js";
 
 const fixtures = resolve(import.meta.dirname, "../fixtures");
@@ -151,8 +151,8 @@ if (options.child != null) {
 
         try {
             // the progress, on stderr (stdout is the result): before each call, out of the measured time
-            results[variant] = measure(() => fn(css), options.duration, options.warmup, options.runs, (phase, call, calls) =>
-                report({ ...event, phase, call, calls }),
+            results[variant] = measure(() => fn(css), options.duration, options.warmup, options.runs, (phase, call, calls, elapsed) =>
+                report({ ...event, phase, call, calls, elapsed }),
             );
         } catch (error) {
             // the minifier fails on this file: n/a in the report
@@ -202,15 +202,15 @@ for (const [index, file] of options.files.entries()) {
         );
 
         // the progress: a bar of all the minifiers (files x minifiers) and a bar of the variants of the minifier
-        readProgress(child.child.stderr, ({ variant, index: variantIndex, variants, phase, call, calls }) => {
+        readProgress(child.child.stderr, ({ variant, index: variantIndex, variants, phase, call, calls, elapsed }) => {
             const total = options.files.length * ran.length;
             const current = index * ran.length + position;
-            const done = (variantIndex + callFraction(phase, call, calls)) / variants;
+            const done = (variantIndex + callFraction(phase, call, calls, elapsed)) / variants;
 
             if (terminal) {
                 draw(
                     `${bar((current + done) / total)} minifier ${current + 1}/${total}: ${files[index].file} ${name}`,
-                    `${bar(done)} variant ${variantIndex + 1}/${variants}: ${variant}, ${phase} ${call}/${calls}`,
+                    `${bar(done)} variant ${variantIndex + 1}/${variants}: ${variant}, ${callText(phase, call, calls)}`,
                 );
             } else if (call === 1 && phase === (Number(options.warmup) > 0 ? "warm up" : "run")) {
                 console.error(`  ${files[index].file} ${name} ${variant}`);

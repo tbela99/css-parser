@@ -11,15 +11,15 @@ import { renderValue } from '../printer/render.js';
 import { EnumToken, EnumAstNodeStatus, ParseMode, Features, MergeRulesEnum, ModuleCaseTransformEnum, ModuleScopeEnumOptions, ColorType, WalkerEvent } from '../ast/types.js';
 import { minify, mergeRules } from '../ast/minify.js';
 import { resolveFeatures, parseMode, applySkipModeOptions } from './feature-options.js';
-import { parseRawInput, skipFlags, SKIP_VALUES, SKIP_PRELUDES_AND_SELECTORS, parseRawNode, dropIdenticalDeclaration, rawString } from './utils/raw.js';
-import { RAW_SELECTOR } from './utils/trim.js';
+import { parseRawInput, skipFlags, SKIP_ALL, parseRawNode, dropIdenticalDeclaration, rawString } from './utils/raw.js';
+import { RAW_SELECTOR, isWhiteSpace } from './utils/trim.js';
 import { clearDeclarations, msStandards, msAliases, keptDeclarations, trackDeclaration, trackedDeclaration, resetDeclarations, startDeclarations } from './utils/duplicates.js';
 import { Tokenizer, createParseInfo } from './tokenize.js';
 import { validateOnDemand } from './declaration/list.js';
 import { ResponseType } from '../types.js';
 import { AstArena, TokenField } from '../ast/arena.js';
 import { AstArenaNode, ARENAID } from '../ast/arena-node.js';
-import { isFunctionDefType, tokensfuncDefMap, pageMarginBoxType, isComputedLater } from '../syntax/constants.js';
+import { isFunctionDefType, tokensfuncDefMap, pageMarginBoxType, isFunctionType, isComputedLater } from '../syntax/constants.js';
 import { aliasColorSpace } from '../syntax/color/utils/color-type.js';
 import { hashAlgorithms, hash, syncHash } from './utils/hash.js';
 import { parseSelector, parseScopeSelector } from './utils/selector.js';
@@ -31,7 +31,7 @@ import { matchAtRuleImportSyntax } from './utils/at-rule-import.js';
 import { matchAtRuleWhenElseSyntax } from './utils/at-rule-when-else.js';
 import { parseAtRuleSupportSyntax } from './utils/at-rule-support.js';
 import { trimWhiteSpaceTokens } from './utils/token.js';
-import { parseAtRuleContainerQueryList } from './utils/at-rule-container.js';
+import { parseAtRuleContainerQueryList, containerKeywordFeatures } from './utils/at-rule-container.js';
 import { parseMediaqueryList } from './utils/at-rule-media.js';
 import { matchAtRuleSyntax } from './utils/at-rule.js';
 import { parseAtRuleFontFeatureValues } from './utils/at-rule-font-feature-values.js';
@@ -241,15 +241,272 @@ function withNormalizedLanguages(arena, tokens, selector) {
     for (const token of tokens) {
         visit(token);
     }
-    // the raw selector is not read when it has no `:lang()`
+    const source = arena.resolveString(selector);
+    // the names of the pseudo-classes and the pseudo-elements are canonical: `:HOVER` is `:hover`
+    const text = canonicalPseudoNames(source);
     if (languages.length === 0) {
-        return selector;
+        return text === source ? selector : arena.internString(text);
     }
-    const text = arena.resolveString(selector);
     let index = 0;
-    return arena.internString(
-    // the name is kept as it is written: `:LANG(`
-    text.replace(/:lang\([^)]*\)/gi, (match) => index < languages.length ? match.slice(0, 6) + languages[index++] : match));
+    return arena.internString(text.replace(/:lang\([^)]*\)/g, (match) => index < languages.length ? match.slice(0, 6) + languages[index++] : match));
+}
+/**
+ * the identifiers of a prelude that {@link canonicalPrelude} renders in their canonical spelling
+ */
+var CanonicalNames;
+(function (CanonicalNames) {
+    /**
+     * the names of the features, the properties (`(DISPLAY: grid)`), the operators (`AND`) and the pseudo-classes of
+     * `selector()`: a container name and a value are kept
+     */
+    CanonicalNames[CanonicalNames["Features"] = 0] = "Features";
+    /**
+     * {@link CanonicalNames.Features}, and the value of the keyword features of `@container`: `(orientation: LANDSCAPE)`
+     */
+    CanonicalNames[CanonicalNames["Container"] = 1] = "Container";
+    /**
+     * every identifier: the media types, the operators, the names and the values of the features are case-insensitive
+     */
+    CanonicalNames[CanonicalNames["All"] = 2] = "All";
+    /**
+     * the names of the pseudo-classes and the pseudo-elements: the arguments of `selector()`
+     */
+    CanonicalNames[CanonicalNames["Selector"] = 3] = "Selector";
+})(CanonicalNames || (CanonicalNames = {}));
+/**
+ * true if a token is the comparison of a range: `<`, `<=`, `>`, `>=`, `=`, see {@link canonicalPrelude}
+ * @param arena
+ * @param token
+ */
+function isComparison(arena, token) {
+    const type = arena.dataTypes[token];
+    return (type === EnumToken.LtTokenType ||
+        type === EnumToken.LteTokenType ||
+        type === EnumToken.GtTokenType ||
+        type === EnumToken.GteTokenType ||
+        (type === EnumToken.DelimTokenType && arena.stringEquals(arena.stringValue[token], "=")));
+}
+/**
+ * write the case-insensitive names of the prelude of an `@import` in their canonical spelling, see
+ * {@link canonicalPrelude}: the media query list (`SCREEN AND (MIN-WIDTH: 1px)`), and the condition of `supports()`
+ * like `@supports`. the url and the name of `layer()` are kept
+ * @param arena
+ * @param tokens the prelude tokens, parsed by parseTokens()
+ */
+function canonicalImport(arena, tokens) {
+    for (const token of tokens) {
+        const type = arena.dataTypes[token];
+        if (isFunctionType(type)) {
+            if (arena.stringEqualsIgnoreCase(arena.stringValue[token], "supports")) {
+                canonicalPrelude(arena, arena.tokens(token), 0 /* CanonicalNames.Features */);
+            }
+        }
+        else if (type !== EnumToken.UrlFunctionTokenType && type !== EnumToken.StringTokenType) {
+            canonicalPrelude(arena, [token], 2 /* CanonicalNames.All */);
+        }
+    }
+}
+/**
+ * the case-insensitive identifiers of the tokens of a prelude of the skip modes (see {@link ParseMode.WHITE_SPACE}) in
+ * their canonical spelling: the prelude is not parsed, the identifiers are rendered from their value
+ * (`@media SCREEN AND (MIN-WIDTH: 1px)` is `@media screen and (min-width: 1px)`). the custom names (`--Name`) are kept
+ * @param arena
+ * @param tokens
+ * @param names the identifiers that are case-insensitive
+ */
+function canonicalPrelude(arena, tokens, names) {
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i];
+        const type = arena.dataTypes[token];
+        if (type === EnumToken.WhitespaceTokenType || type === EnumToken.CommentTokenType) {
+            continue;
+        }
+        if (isPseudoType(type)) {
+            // the colon and the name are merged by parseTokens(): `:HOVER`, `:HAS(`. the value of `(display: GRID)` is kept
+            if (names === 2 /* CanonicalNames.All */) {
+                // `(orientation: LANDSCAPE)`: the keywords of the media features are case-insensitive
+                canonicalIdent(arena, token);
+            }
+            else if (names === 1 /* CanonicalNames.Container */) {
+                let previous = i - 1;
+                while (previous >= 0 &&
+                    (arena.dataTypes[tokens[previous]] === EnumToken.WhitespaceTokenType ||
+                        arena.dataTypes[tokens[previous]] === EnumToken.CommentTokenType)) {
+                    previous--;
+                }
+                // the value of a keyword feature: `(orientation: LANDSCAPE)`. the name is canonical already
+                if (previous >= 0 &&
+                    arena.dataTypes[tokens[previous]] === EnumToken.IdenTokenType &&
+                    containerKeywordFeatures.has(arena.resolveString(arena.stringValue[tokens[previous]]))) {
+                    canonicalIdent(arena, token);
+                }
+            }
+            else if (names === 3 /* CanonicalNames.Selector */) {
+                const id = arena.stringValue[token];
+                const colons = arena.stringCodeAt(id, 1) === 0x3a ? 2 : 1;
+                if (!(arena.stringCodeAt(id, colons) === 0x2d && arena.stringCodeAt(id, colons + 1) === 0x2d)) {
+                    canonicalIdent(arena, token);
+                }
+            }
+        }
+        else if (type === EnumToken.IdenTokenType || isFunctionType(type)) {
+            let canonical;
+            if (names === 3 /* CanonicalNames.Selector */) {
+                canonical = false;
+            }
+            else if (isFunctionType(type)) {
+                // the function names are canonical when they are tokenized
+                canonical = false;
+            }
+            else if (names === 2 /* CanonicalNames.All */) {
+                canonical = true;
+            }
+            else {
+                let next = i + 1;
+                while (next < tokens.length &&
+                    (arena.dataTypes[tokens[next]] === EnumToken.WhitespaceTokenType ||
+                        arena.dataTypes[tokens[next]] === EnumToken.CommentTokenType)) {
+                    next++;
+                }
+                let previous = i - 1;
+                while (previous >= 0 &&
+                    (arena.dataTypes[tokens[previous]] === EnumToken.WhitespaceTokenType ||
+                        arena.dataTypes[tokens[previous]] === EnumToken.CommentTokenType)) {
+                    previous--;
+                }
+                // the name of a feature or a property: `(MIN-WIDTH: 1px)`, the colon may be merged with the value. the
+                // name of a range: `(WIDTH > 1px)`, `(1px < WIDTH)`
+                canonical =
+                    (next < tokens.length &&
+                        (arena.dataTypes[tokens[next]] === EnumToken.ColonTokenType ||
+                            isPseudoType(arena.dataTypes[tokens[next]]) ||
+                            isComparison(arena, tokens[next]))) ||
+                        (previous >= 0 && isComparison(arena, tokens[previous])) ||
+                        arena.stringEqualsIgnoreCase(arena.stringValue[token], "and") ||
+                        arena.stringEqualsIgnoreCase(arena.stringValue[token], "or") ||
+                        arena.stringEqualsIgnoreCase(arena.stringValue[token], "not");
+            }
+            if (canonical) {
+                canonicalIdent(arena, token);
+            }
+        }
+        if (arena.firstToken[token] !== 0) {
+            const children = [];
+            for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+                children.push(child);
+            }
+            canonicalPrelude(arena, children, names === 3 /* CanonicalNames.Selector */ ||
+                (isFunctionType(type) && arena.stringEqualsIgnoreCase(arena.stringValue[token], "selector"))
+                ? 3 /* CanonicalNames.Selector */
+                : names);
+        }
+    }
+}
+/**
+ * true if a token is a pseudo-class, a pseudo-element or a pseudo-class function
+ * @param type
+ */
+function isPseudoType(type) {
+    return (type === EnumToken.PseudoClassTokenType ||
+        type === EnumToken.PseudoElementTokenType ||
+        type === EnumToken.PseudoClassFuncTokenType);
+}
+/**
+ * the value of a token in lowercase, rendered from its value: see {@link EnumAstNodeStatus.SourceText}
+ * @param arena
+ * @param token
+ */
+function canonicalIdent(arena, token) {
+    const id = arena.stringValue[token];
+    const lower = arena.lowerStringId(id);
+    if (lower !== id) {
+        arena.stringValue[token] = lower;
+        arena.flags[token] &= ~EnumAstNodeStatus.SourceText;
+    }
+}
+/**
+ * the text of a selector whose pseudo-class and pseudo-element names are in their canonical spelling: the names are
+ * case-insensitive and the known names are in lowercase, `a:HOVER::BEFORE` is `a:hover::before`. the strings, the
+ * escape sequences (`.md\\:HOVER`) and the custom names (`:--Name`) are kept. the text itself when nothing changes
+ * @param text
+ */
+function canonicalPseudoNames(text) {
+    let result = null;
+    let last = 0;
+    for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i);
+        if (code === 0x5c) {
+            // an escape sequence: the next code unit is not a colon
+            i++;
+        }
+        else if (code === 0x22 || code === 0x27) {
+            // a string: `[title=":HOVER"]`
+            i++;
+            while (i < text.length && text.charCodeAt(i) !== code) {
+                if (text.charCodeAt(i) === 0x5c) {
+                    i++;
+                }
+                i++;
+            }
+        }
+        else if (code === 0x5d) {
+            // the modifier of an attribute selector: `[a=b I]` is `[a=b i]`
+            let k = i - 1;
+            while (k > 0 && isWhiteSpace(text.charCodeAt(k))) {
+                k--;
+            }
+            const flag = text.charCodeAt(k);
+            if ((flag === 0x49 || flag === 0x53) && k > 0 && isWhiteSpace(text.charCodeAt(k - 1))) {
+                result = (result ?? "") + text.slice(last, k) + String.fromCharCode(flag + 0x20);
+                last = k + 1;
+            }
+        }
+        else if (code === 0x3a) {
+            let start = i + 1;
+            if (text.charCodeAt(start) === 0x3a) {
+                start++;
+            }
+            // `:--name`: a custom selector keeps its case
+            if (text.charCodeAt(start) === 0x2d && text.charCodeAt(start + 1) === 0x2d) {
+                i = start + 1;
+                continue;
+            }
+            let end = start;
+            let upper = false;
+            for (; end < text.length; end++) {
+                const c = text.charCodeAt(end);
+                if (c >= 0x41 && c <= 0x5a) {
+                    upper = true;
+                }
+                else if (!((c >= 0x61 && c <= 0x7a) || (c >= 0x30 && c <= 0x39) || c === 0x2d || c === 0x5f)) {
+                    break;
+                }
+            }
+            // a name with an escape sequence or a non ascii code unit is kept
+            if (upper && text.charCodeAt(end) !== 0x5c && !(text.charCodeAt(end) > 0x7f)) {
+                result = (result ?? "") + text.slice(last, start) + text.slice(start, end).toLowerCase();
+                last = end;
+            }
+            // the an+b expression of `:nth-child()` and `of`: `:nth-child(2N+1 OF .a)` is `:nth-child(2n+1 of .a)`
+            if (text.charCodeAt(end) === 0x28 && /^nth-/i.test(text.slice(start, start + 4))) {
+                let close = end + 1;
+                while (close < text.length && text.charCodeAt(close) !== 0x29) {
+                    close++;
+                }
+                const args = text.slice(end + 1, close);
+                const of = /\sof\s/i.exec(args);
+                const anb = of === null ? args : args.slice(0, of.index + of[0].length);
+                if (anb !== anb.toLowerCase()) {
+                    result = (result ?? "") + text.slice(last, end + 1) + anb.toLowerCase();
+                    last = end + 1 + anb.length;
+                }
+                i = end + anb.length;
+                continue;
+            }
+            i = end - 1;
+        }
+    }
+    return result === null ? text : result + text.slice(last);
 }
 /**
  * the url of an `@import` is written as a string: `@import url(a.css)` is `@import "a.css"`. a url token is written
@@ -412,6 +669,12 @@ function allocateToken(arena, tokenizer, sourceIndex) {
                 // `r\\65 d` is `red`
                 if (tokenizer.escaped) {
                     decodeToken(arena, item);
+                }
+                // the function names are case-insensitive: a function that is not known (`FORMAT(`) is rendered in
+                // lowercase, the known functions have their canonical spelling (`SCALEX(` is `scaleX(`). a custom
+                // function (`--Name(`) keeps its case
+                if (tokenizer.typ === EnumToken.FunctionTokenDefType) {
+                    arena.stringValue[item] = arena.lowerStringId(arena.stringValue[item]);
                 }
             }
             if (tokenizer.kin != null) {
@@ -1332,6 +1595,8 @@ const parserDefaults = Object.freeze({
  * @private
  */
 function doParseSync(tokenizer, options = {}) {
+    // the options of the caller: the settings of the skip modes do not replace them, see applySkipModeOptions()
+    const given = options;
     options = {
         ...parserDefaults,
         ...(parseMode(options) === ParseMode.FAST ? fastModeOptions : null),
@@ -1340,7 +1605,8 @@ function doParseSync(tokenizer, options = {}) {
     options.validation = !!options.validation;
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations = resolveFeatures(options);
-    // the skip modes: no validation, no minification. a visitor parses what it visits, see skipFlags()
+    // the skip modes: no validation, no minification unless the options are given. a visitor does not parse anything,
+    // see skipFlags()
     if (parseMode(options) & ParseMode.WHITE_SPACE) {
         // the imports are not resolved: the preludes are not parsed
         if (options.resolveImport) {
@@ -1349,7 +1615,8 @@ function doParseSync(tokenizer, options = {}) {
                 message: "option 'resolveImport' is not supported in ParseMode.WHITE_SPACE: the imports are not resolved",
             });
         }
-        applySkipModeOptions(options);
+        applySkipModeOptions(options, given);
+        options.resolveImport = false;
         options.skip = skipFlags(parseMode(options), options);
     }
     // the validation trace, see Features.TRACE_VALIDATION
@@ -1368,7 +1635,7 @@ function doParseSync(tokenizer, options = {}) {
     let errorStart = errors.length;
     let invalidStart = 0;
     // nested parses share the arena of the parent
-    const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS))));
+    const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === SKIP_ALL)));
     // the comments that the raw strings keep when they are read
     if (options.skip) {
         arena.setRawComments(!!options.preserveLicense, options.removeComments !== false);
@@ -1444,7 +1711,7 @@ function doParseSync(tokenizer, options = {}) {
             const end = tokenizer.streamLength;
             // the line starts are recorded when they are read: the errors of the statements are located
             tokenizer.finish();
-            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, end, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS)
+            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, end, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === SKIP_ALL
                 ? null
                 : rawStatementParser(arena, tokenizer, sourceIndex, options, errors, inputStats, invalidNodes, imports));
             inputStats.bytesIn = tokenizer.bytesIn;
@@ -2406,6 +2673,8 @@ function doParseSync(tokenizer, options = {}) {
  * @private
  */
 async function doParse(iter, options = {}) {
+    // the options of the caller: the settings of the skip modes do not replace them, see applySkipModeOptions()
+    const given = options;
     options = {
         src: "",
         sourcemap: false,
@@ -2424,7 +2693,8 @@ async function doParse(iter, options = {}) {
     options.validation = !!options.validation;
     // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
     const deprecations = resolveFeatures(options);
-    // the skip modes: no validation, no minification. a visitor parses what it visits, see skipFlags()
+    // the skip modes: no validation, no minification unless the options are given. a visitor does not parse anything,
+    // see skipFlags()
     if (parseMode(options) & ParseMode.WHITE_SPACE) {
         // the imports are not resolved: the preludes are not parsed
         if (options.resolveImport) {
@@ -2433,7 +2703,8 @@ async function doParse(iter, options = {}) {
                 message: "option 'resolveImport' is not supported in ParseMode.WHITE_SPACE: the imports are not resolved",
             });
         }
-        applySkipModeOptions(options);
+        applySkipModeOptions(options, given);
+        options.resolveImport = false;
         options.skip = skipFlags(parseMode(options), options);
     }
     // the validation trace, see Features.TRACE_VALIDATION
@@ -2459,7 +2730,7 @@ async function doParse(iter, options = {}) {
         return Promise.reject(options.signal.reason);
     }
     // nested parses share the arena of the parent
-    const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS))));
+    const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === SKIP_ALL)));
     // the comments that the raw strings keep when they are read
     if (options.skip) {
         arena.setRawComments(!!options.preserveLicense, options.removeComments !== false);
@@ -2542,7 +2813,7 @@ async function doParse(iter, options = {}) {
             const end = tokenizer.streamLength;
             // the line starts are recorded when they are read: the errors of the statements are located
             tokenizer.finish();
-            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, end, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS)
+            inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, end, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === SKIP_ALL
                 ? null
                 : rawStatementParser(arena, tokenizer, sourceIndex, options, errors, inputStats, invalidNodes, imports));
             inputStats.bytesIn = tokenizer.bytesIn;
@@ -3918,10 +4189,15 @@ function parseNode(arena, tokens, context, options, errors, stats, invalidNodes)
             const first = tokens[0];
             const last = tokens[tokens.length - 1];
             const node = parseSelector(arena, tokens, context, options, errors);
-            // the skip modes: the selector is rendered as it is written, the whitespace is trimmed. the languages of
-            // `:lang()` are normalized
+            // the skip modes: the selector is rendered as it is written, the whitespace is trimmed. the names of the
+            // pseudo-classes and the pseudo-elements are canonical, the languages of `:lang()` are normalized
             if (parseMode(options) & ParseMode.WHITE_SPACE) {
-                arena.name[node] = withNormalizedLanguages(arena, arena.tokens(node), rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR));
+                const raw = rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR);
+                arena.name[node] =
+                    arena.dataTypes[node] === EnumToken.KeyframesRuleNodeType
+                        ? // the keyframe selectors are keywords and percentages: `FROM` is `from`
+                            arena.lowerStringId(arena.internString(arena.resolveString(raw)))
+                        : withNormalizedLanguages(arena, arena.tokens(node), raw);
             }
             appendNode(arena, context, node);
             trackInvalidNode(arena, node, stats, invalidNodes);
@@ -4554,6 +4830,16 @@ function parseAtRule(arena, stream, context, options, errors, parseAsBlock = nul
         const tokens = parseTokens(arena, stream, { parseColor: false });
         if (atRuleName === "import") {
             importUrlAsString(arena, tokens);
+            canonicalImport(arena, tokens);
+        }
+        else if (atRuleName === "media" || atRuleName === "custom-media") {
+            canonicalPrelude(arena, tokens, 2 /* CanonicalNames.All */);
+        }
+        else if (atRuleName === "container") {
+            canonicalPrelude(arena, tokens, 1 /* CanonicalNames.Container */);
+        }
+        else if (atRuleName === "supports") {
+            canonicalPrelude(arena, tokens, 0 /* CanonicalNames.Features */);
         }
         return createAtRuleNode(arena, atRule, atRuleName === "keyframes" ? EnumToken.KeyframesAtRuleNodeType : EnumToken.AtRuleNodeType, tokens, 
         // the prelude is not validated
@@ -5621,7 +5907,8 @@ function parseRuleContent(content, arena, options = {}) {
         validation: false,
         lenient: true,
         mode: settings.mode,
-        features: Features.DEFAULT,
+        // the features of the parse of the arena in ParseMode.WHITE_SPACE: the parse features, the features given
+        features: settings.mode === ParseMode.WHITE_SPACE ? settings.features : Features.DEFAULT,
         parseColor: options.parseColor ?? settings.parseColor,
         arena,
         source,
@@ -5774,7 +6061,7 @@ function parseRawText(arena, node) {
         if (atRule) {
             arena.stringValue[node] = arena.stringValue[parsed];
         }
-        // like the values of ParseMode.WHITE_SPACE that a visitor parses: `!important` is a token of the value, written as it is in the source
+        // like the raw values that validateSyntax() parses: `!important` is a token of the value, written as it is in the source
         arena.flags[node] =
             (arena.flags[node] & ~EnumAstNodeStatus.Raw) |
                 (arena.flags[parsed] & (EnumAstNodeStatus.ImportantDeclaration | EnumAstNodeStatus.SourceText));

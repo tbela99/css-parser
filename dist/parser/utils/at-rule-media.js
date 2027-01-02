@@ -6,6 +6,7 @@
 	License: MIT
  */
 import { parseMode } from '../feature-options.js';
+import { canonicalFeatureName } from './at-rule-condition.js';
 import { TokenField } from '../../ast/arena.js';
 import { EnumToken, Features, ParseMode } from '../../ast/types.js';
 import { buildExpression, evaluate } from '../../ast/math/expression.js';
@@ -381,6 +382,8 @@ function parseMediaqueryList(arena, stream, options, mixinOrFunctionBody) {
                                 const names = trimArray(arena, tokens.slice(index2 + 1, index));
                                 const filteredNames = names.filter((n) => arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
                                     arena.dataTypes[n] !== EnumToken.CommentTokenType);
+                                // the name of the feature is case-insensitive, rendered in lowercase: `(1px < WIDTH < 2px)`
+                                canonicalFeatureName(arena, filteredNames[0]);
                                 const name = arena.resolveString(arena.stringValue[filteredNames[0]]);
                                 const mfInfo = getMFInfo(name);
                                 for (const val of [left, right]) {
@@ -486,6 +489,8 @@ function parseMediaqueryList(arena, stream, options, mixinOrFunctionBody) {
                             }
                             const filteredNames = (names).filter((n) => arena.dataTypes[n] !== EnumToken.WhitespaceTokenType &&
                                 arena.dataTypes[n] !== EnumToken.CommentTokenType);
+                            // the name of the feature is case-insensitive, rendered in lowercase: `(MIN-WIDTH: 1px)`
+                            canonicalFeatureName(arena, filteredNames[0]);
                             const name = arena.resolveString(arena.stringValue[filteredNames[0]]);
                             const mfInfo = getMFInfo(name);
                             if ((options.features ?? Features.DEFAULT) & Features.COMPUTE_CALC_EXPRESSION) {

@@ -5,13 +5,13 @@
 	Version: 2.8.0
 	License: MIT
  */
+import { canonicalFeatureName, minifyConditionFunction, minifyConditionList } from './at-rule-condition.js';
 import { EnumToken, ParseMode } from '../../ast/types.js';
 import { parseMode } from '../feature-options.js';
 import { getSyntaxRule } from '../../validation/config.js';
 import { trimArray } from '../../validation/match.js';
 import { ValidationSyntaxGroupEnum } from '../../validation/parser/typedef.js';
 import { tokensfuncDefMap, isFunctionDefType } from '../../syntax/constants.js';
-import { minifyConditionFunction, minifyConditionList } from './at-rule-condition.js';
 import { parseMediaqueryList } from './at-rule-media.js';
 import { parseAtRuleSupportSyntax } from './at-rule-support.js';
 
@@ -82,11 +82,13 @@ function matchAtRuleImportSyntax(arena, atRule, stream, options) {
     }
     // layer | layer(<layer-name>)
     if (arena.dataTypes[stream[index]] === EnumToken.IdenTokenType &&
-        "layer".localeCompare(arena.resolveString(arena.stringValue[stream[index]])) === 0) {
+        arena.stringEqualsIgnoreCase(arena.stringValue[stream[index]], "layer")) {
+        // the keyword is case-insensitive, rendered in lowercase: `LAYER`
+        canonicalFeatureName(arena, stream[index]);
         tokens.push(stream[index++]);
     }
     else if (isFunctionDefType(arena.dataTypes[stream[index]]) &&
-        "layer".localeCompare(arena.resolveString(arena.stringValue[stream[index]])) === 0) {
+        arena.stringEqualsIgnoreCase(arena.stringValue[stream[index]], "layer")) {
         stack.push(stream[index]);
         tokens.push(stream[index++]);
         // <layer-name">

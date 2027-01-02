@@ -38,46 +38,52 @@ export function cases({ parseSync, EnumToken, WalkerOptionEnum }, css) {
         return result;
     };
 
-    // a parse for each run: the walkers that change the nodes change the arena
-    const modify = (fn, options) => () => {
-        const { arena, ast } = parseSync(css, options);
+    // the arena of each mode, parsed once: the walks are measured, not the parse. the default mode is the arena of the
+    // other cases
+    const arenas = {
+        "": { arena, ast },
+        ", fast mode": parseSync(css, { mode: ParseMode.FAST }),
+    };
+
+    // the renames change the arena: `color` is renamed to a name the css does not use, then back, one call after the
+    // other. a call renames the same declarations either way, the other cases do not read the names
+    const renamed = new Map();
+    const rename = (arena) => {
+        const from = renamed.get(arena) ? "renamed-color" : "color";
+
+        return { from, to: from === "color" ? "renamed-color" : "color" };
+    };
+    const walk = ({ arena, ast }, fn) => () => {
+        const names = rename(arena);
         let result = 0;
 
         for (const id of arena.walk(ast)) {
-            result += fn(arena, id);
+            result += fn(arena, id, names);
         }
 
-        arena.dispose?.();
+        renamed.set(arena, names.from === "color");
         return result;
     };
 
-    // the parse without a walk, in each mode: the time a walk adds to the parse is the difference with it
-    const parse = (options) => () => {
-        const { arena, stats } = parseSync(css, options);
-
-        arena.dispose?.();
-        return stats.nodesCount;
-    };
-
-    // the cases that parse: in the default mode, then in fast mode, then in white space mode
-    const parsed = {
-        "parseSync(), walk()": () => 1,
-        "parseSync(), walk(), compare the names (stringEquals)": (arena, id) =>
+    // the walks of each mode: in the default mode, then in fast mode. white space mode is not measured: its values are raw
+    const walks = {
+        "walk()": () => 1,
+        "walk(), compare the names (stringEquals)": (arena, id) =>
             arena.getType(id) === EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[id], "color") ? 1 : 0,
-        "parseSync(), walk(), rename color (setNameString)": (arena, id) => {
-            if (arena.getType(id) === EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[id], "color")) {
-                arena.setNameString(id, "background-color");
+        "walk(), rename color (setNameString)": (arena, id, { from, to }) => {
+            if (arena.getType(id) === EnumToken.DeclarationNodeType && arena.stringEquals(arena.name[id], from)) {
+                arena.setNameString(id, to);
                 return 1;
             }
 
             return 0;
         },
-        "parseSync(), walk(), rename color (toObject().nam)": (arena, id) => {
+        "walk(), rename color (toObject().nam)": (arena, id, { from, to }) => {
             if (arena.getType(id) === EnumToken.DeclarationNodeType) {
                 const node = arena.toObject(id);
 
-                if (node.nam === "color") {
-                    node.nam = "background-color";
+                if (node.nam === from) {
+                    node.nam = to;
                     return 1;
                 }
             }
@@ -87,16 +93,10 @@ export function cases({ parseSync, EnumToken, WalkerOptionEnum }, css) {
     };
 
     return {
-        "walk()": () => count(arena.walk(ast)),
-        "parseSync()": parse(),
-        "parseSync(), fast mode": parse({ mode: ParseMode.FAST }),
-        "parseSync(), white space mode": parse({ mode: ParseMode.WHITE_SPACE }),
         ...Object.fromEntries(
-            Object.entries(parsed).flatMap(([name, fn]) => [
-                [name, modify(fn)],
-                [`${name}, fast mode`, modify(fn, { mode: ParseMode.FAST })],
-                [`${name}, white space mode`, modify(fn, { mode: ParseMode.WHITE_SPACE })],
-            ]),
+            Object.entries(walks).flatMap(([name, fn]) =>
+                Object.entries(arenas).map(([suffix, parsed]) => [`${name}${suffix}`, walk(parsed, fn)]),
+            ),
         ),
         "walk(), read the type of the nodes": () => {
             let result = 0;

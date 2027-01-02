@@ -56,19 +56,25 @@ This release adds 13 features and fixes 10 bugs. New features include a syntax m
   parsed: the comments are removed (kept with `removeComments: false`), the whitespace is trimmed, the tokens are not optimized, nothing is validated or
   minified (`render()` included: `minify`, `minifyValues` and `convertColor` are `false`). css modules parse the css, `resolveImport` is not
   supported. `@charset` requires a single space and a double quoted string. the unparsed nodes have `EnumAstNodeStatus.Raw`
-- [x] `ParseMode.WHITE_SPACE` parses what the visitor visits: the values for a `Value` handler, the values, the
-  selectors and the preludes for a token handler, `All` or a function visitor, nothing for the node handlers. still no
-  validation or minification, the custom properties stay raw, the property names and the media features are kept as
-  they are written. the parsed tokens are written from their source, the whitespace trimmed:
-  the units, the function names and the languages of `:lang()` are normalized
+- [x] `ParseMode.WHITE_SPACE` does not parse what a visitor visits: the handlers receive the raw nodes and the raw
+  tokens (a raw value is one `Literal` token). `validateSyntax()` parses a raw node on demand
+- [x] the parse features of `ParseMode.WHITE_SPACE`: `Features.PARSE_AT_RULE_PRELUDES`, `Features.PARSE_SELECTORS`,
+  `Features.PARSE_VALUES`, `Features.PARSE_CUSTOM_PROPERTIES` parse their part into tokens, without validation. they
+  are not part of `Features.DEFAULT` nor `Features.ALL`, the other modes ignore them
+- [x] `ParseMode.WHITE_SPACE` settings are defaults: the options that are given win (`minifyValues`, `beautify`,
+  `features`, `removeComments`...). `minify: true` minifies the parsed values too, unless `minifyValues` is given.
+  `transform()` minifies by default in `ParseMode.DEFAULT` only
+- [x] the case-insensitive names are written in their canonical spelling, in all the modes: the pseudo-classes and the
+  pseudo-elements (`:HOVER` is `:hover`, `::BEFORE` is `:before`), the an+b expressions, the modifiers of the attribute
+  selectors, the names of the media and container features, the properties of `@supports`, the keyframe selectors and
+  the function names (`FORMAT()` is `format()`, `SCALEX()` is `scaleX()`). the custom names (`:--a`, `--a()`) are kept.
+  `ParseMode.WHITE_SPACE` writes them with the parse features of their part
 - [x] the white space modes drop the leading zero of the numbers (`0.5em` is `.5em`) and write the declaration names
   in lowercase, the case of the custom properties is kept
-- [x] the white space modes do not validate the selectors and the at-rule preludes, also when they are parsed
+- [x] the white space modes do not validate the selectors and the at-rule preludes
 - [x] an explicit `validation: true` validates the css in the white space modes: the css is parsed
 - [x] `parseDeclarations()` parses a string once per arena and returns copies: the same string costs a clone
 - [x] `render()` renders an ast with the mode of its parse, unless the options set one
-- [x] the visitors of `ParseMode.WHITE_SPACE` scan the css like `ParseMode.WHITE_SPACE` and tokenize only the parts
-  they visit. the parsed nodes are `Unvalidated`, the raw nodes `Raw` and `Unvalidated`
 - [x] `validateSyntax()` parses a raw node on demand: its tokens are created and the `Raw` flag is removed
 - [x] the compiled syntax matchers validate the values that contain `var()`, `env()`, `attr()`, `if()` or a custom
   function call: a substitution function stands for one value, its arguments are validated like the interpreter does
@@ -91,8 +97,25 @@ This release adds 13 features and fixes 10 bugs. New features include a syntax m
 - [x] faster minification: a merge of rules is rejected without computing the sizes or building the merged selector
   when the merged selector is longer than the shared declarations, and a selector is optimized once. the declaration
   parser compacts the value tokens once. 3 to 4% faster in the default and fast modes
+- [x] `matchSyntax()` and `isType()` use the compiled matcher of the definition first, and the interpreter when it
+  does not accept the value (a user syntax, a substitution function). the descriptors of the at-rules and the
+  parameters of `@function` and `@mixin` are compiled too
+- [x] a keyword is written as the syntax spells it: `text-rendering: OPTIMIZESPEED` → `optimizeSpeed`, `size: a4` → `A4`
+- [x] a declaration that exists but is not a descriptor of its at-rule is dropped: `color` in `@font-face`
+- [x] `ParseMode.WHITE_SPACE` with `Features.PARSE_AT_RULE_PRELUDES` lowercases the names of the `@import` and
+  `@container` preludes
 
 ## Bug Fixes
+
+- [x] an attribute selector with an uppercase modifier (`[a="b" I]`) was dropped
+- [x] `ParseMode.WHITE_SPACE` with `Features.PARSE_SELECTORS` dropped the rules of a `@keyframes` whose prelude is not
+  parsed
+- [x] `ParseMode.WHITE_SPACE`: the source whitespace next to `+` and `-` was doubled by `minifyValues`: `calc(1px  +  2px)`
+- [x] `none` was never a `<custom-ident>`: it is a keyword only when the syntax lists it. `font-family: none` and
+  `grid-row-end: none` are valid, `font-family: none` is merged into `font`
+- [x] `position-area` and `position-anchor` were dropped from `@position-try`
+- [x] the case of `@import "a.css" LAYER PRINT`, of a double range name `(1px < WIDTH < 2px)` and of a `@container`
+  keyword value `(orientation: LANDSCAPE)` was kept
 
 - [x] merging a run of rules that have the same declarations was quadratic: the rules are merged once, when the run
   ends. the empty rules are not merged

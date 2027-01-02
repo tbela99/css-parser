@@ -5,6 +5,7 @@
 	Version: 2.8.0
 	License: MIT
  */
+import { canonicalFeatureName } from './at-rule-condition.js';
 import { parseMode } from '../feature-options.js';
 import { TokenField } from '../../ast/arena.js';
 import { evaluate, buildExpression } from '../../ast/math/expression.js';
@@ -14,6 +15,11 @@ import { matchAllSyntaxes, createValidationContext, trimArray, withoutCommaWhite
 import { getAtRuleSyntax } from '../../validation/config.js';
 import { equalsIgnoreCase } from './text.js';
 
+/**
+ * the container features whose value is a keyword: the size feature `orientation` and the scroll-state features. the
+ * keywords are case-insensitive, rendered in lowercase
+ */
+const containerKeywordFeatures = new Set(["orientation", "scrollable", "scrolled", "snapped", "stuck"]);
 /**
  * parse and validate the prelude of `@container`
  */
@@ -318,6 +324,18 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
                                     }
                                 }
                             }
+                            // the name of the feature is case-insensitive, rendered in lowercase: `(MIN-WIDTH: 1px)`
+                            for (const name of names) {
+                                canonicalFeatureName(arena, name);
+                            }
+                            // the value of a keyword feature is case-insensitive: `(orientation: LANDSCAPE)`
+                            if (arena.dataTypes[op] === EnumToken.ColonTokenType &&
+                                names.some((name) => arena.dataTypes[name] === EnumToken.IdenTokenType &&
+                                    containerKeywordFeatures.has(arena.resolveString(arena.stringValue[name])))) {
+                                for (const value of values) {
+                                    canonicalFeatureName(arena, value);
+                                }
+                            }
                             const token = arena.createToken(EnumToken.MediaQueryConditionTokenType);
                             // inlined: arena.setField(token, TokenField.L, ...names)
                             arena.setTokenList(arena.fieldList(token, TokenField.L), names);
@@ -517,4 +535,4 @@ function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
     };
 }
 
-export { parseAtRuleContainerQueryList };
+export { containerKeywordFeatures, parseAtRuleContainerQueryList };

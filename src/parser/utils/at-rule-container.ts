@@ -1,3 +1,4 @@
+import { canonicalFeatureName } from "./at-rule-condition.ts";
 import { parseMode } from "../feature-options.ts";
 import type { Token, ErrorDescription, ParserOptions } from "../../@types/index.d.ts";
 import { type AstArena, TokenField } from "../../ast/arena.ts";
@@ -10,6 +11,12 @@ import type { ValidationFunctionToken, ValidationToken } from "../../validation/
 import type { ValidationMatch } from "../../validation/types.d.ts";
 import { getAtRuleSyntax } from "../../validation/config.ts";
 import { equalsIgnoreCase } from "./text.ts";
+
+/**
+ * the container features whose value is a keyword: the size feature `orientation` and the scroll-state features. the
+ * keywords are case-insensitive, rendered in lowercase
+ */
+export const containerKeywordFeatures: Set<string> = new Set(["orientation", "scrollable", "scrolled", "snapped", "stuck"]);
 
 /**
  * parse and validate the prelude of `@container`
@@ -401,6 +408,25 @@ export function parseAtRuleContainerQueryList(
                                             values[l] = value[0];
                                         }
                                     }
+                                }
+                            }
+
+                            // the name of the feature is case-insensitive, rendered in lowercase: `(MIN-WIDTH: 1px)`
+                            for (const name of names) {
+                                canonicalFeatureName(arena, name);
+                            }
+
+                            // the value of a keyword feature is case-insensitive: `(orientation: LANDSCAPE)`
+                            if (
+                                arena.dataTypes[op] === EnumToken.ColonTokenType &&
+                                names.some(
+                                    (name: Token): boolean =>
+                                        arena.dataTypes[name] === EnumToken.IdenTokenType &&
+                                        containerKeywordFeatures.has(arena.resolveString(arena.stringValue[name])),
+                                )
+                            ) {
+                                for (const value of values) {
+                                    canonicalFeatureName(arena, value);
                                 }
                             }
 

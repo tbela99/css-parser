@@ -1,7 +1,7 @@
-// the skip flags of the parser (see ParseMode.WHITE_SPACE, SKIP_VALUES, SKIP_PRELUDES_AND_SELECTORS): the selectors, the
-// preludes of the at-rules and the values of the declarations are not parsed, they are kept as the text of their
+// the skip flags of the parser (see ParseMode.WHITE_SPACE, skipFlags()): the selectors, the preludes of the at-rules and
+// the values of the declarations are not parsed, they are kept as the text of their
 // source with the whitespace and the comments removed. the node has the flag EnumAstNodeStatus.Raw
-import { EnumAstNodeStatus, EnumToken, ParseMode } from "../../ast/types.ts";
+import { EnumAstNodeStatus, EnumToken, Features, ParseMode } from "../../ast/types.ts";
 import type { AstArena } from "../../ast/arena.ts";
 import type { CodeUnits } from "./codes.ts";
 import { stringCodeUnits } from "../input.ts";
@@ -222,6 +222,40 @@ export function dropIdenticalDeclaration(arena: AstArena, rule: AstNode, declara
 }
 
 /**
+ * the node type of an at-rule: {@link EnumToken.KeyframesAtRuleNodeType} for `@keyframes` and its vendor prefixed forms
+ * (`@-webkit-keyframes`), their rules are keyframe rules (see `parseSelector()`). {@link EnumToken.AtRuleNodeType}
+ * otherwise
+ * @param arena
+ * @param name string id of the name, without `@`
+ */
+function atRuleNodeType(arena: AstArena, name: number): EnumToken {
+    const length: number = arena.stringLength(name);
+
+    // "keyframes" or "-" + vendor + "-keyframes", ignoring the case. no string is created
+    if (
+        length < 9 ||
+        (length !== 9 &&
+            (length < 12 || arena.stringCodeAt(name, 0) !== 0x2d || arena.stringCodeAt(name, length - 10) !== 0x2d))
+    ) {
+        return EnumToken.AtRuleNodeType;
+    }
+
+    for (let i: number = 0; i < 9; i++) {
+        // ascii letters: | 0x20 is the lowercase letter
+        if ((arena.stringCodeAt(name, length - 9 + i) | 0x20) !== KEYFRAMES.charCodeAt(i)) {
+            return EnumToken.AtRuleNodeType;
+        }
+    }
+
+    return EnumToken.KeyframesAtRuleNodeType;
+}
+
+/**
+ * the name of `@keyframes`, see {@link atRuleNodeType}
+ */
+const KEYFRAMES: string = "keyframes";
+
+/**
  * the string id of a range of a source: a raw string (see `AstArena.storeRaw()`), trimmed when it is rendered or read
  * @param arena
  * @param source the source index
@@ -275,82 +309,60 @@ function sourceRange(arena: AstArena, codes: CodeUnits, source: number, start: n
 }
 
 /**
- * the skip flag of the values: a value is the text of its source, see {@link skipFlags}
+ * the skip flag of the values of the declarations, the custom properties excepted (see {@link SKIP_CUSTOM_PROPERTIES}):
+ * a value is the text of its source, see {@link skipFlags}
  * @internal
  */
 export const SKIP_VALUES: number = 0x1;
 
 /**
- * the skip flag of the selectors and the at-rule preludes, see {@link skipFlags}. `@import` and `@charset` are not
- * parsed either: only the whitespace and the balanced tokens are checked, `@charset` requires a single space and a
- * double quoted string
+ * the skip flag of the at-rule preludes, see {@link skipFlags}. `@import` and `@charset` are not parsed either: only
+ * the whitespace and the balanced tokens are checked, `@charset` requires a single space and a double quoted string
  * @internal
  */
-export const SKIP_PRELUDES_AND_SELECTORS: number = 0x2;
+export const SKIP_AT_RULE_PRELUDES: number = 0x2;
 
 /**
- * the skip flag of the values of the custom properties: they stay raw when the other values are parsed, see
- * {@link skipFlags}
+ * the skip flag of the selectors of the rules, see {@link skipFlags}
+ * @internal
+ */
+export const SKIP_SELECTORS: number = 0x4;
+
+/**
+ * the skip flag of the values of the custom properties, see {@link skipFlags}
  * @internal
  */
 export const SKIP_CUSTOM_PROPERTIES: number = 0x40;
 
 /**
- * the node keys of a visitor: their handlers receive the nodes, a raw node is parsed on demand with `validateSyntax()`
+ * the skip flags of {@link ParseMode.WHITE_SPACE} without a parse feature: nothing is parsed
+ * @internal
  */
-const nodeVisitorKeys: Set<string> = new Set(["Declaration", "Rule", "AtRule", "KeyframesRule", "KeyframesAtRule"]);
-
-/**
- * the skip flags that a visitor cancels: it parses what it visits. a `Value` handler parses the values, a token
- * handler, `All` or a function visitor parse the values, the selectors and the preludes. the node handlers parse
- * nothing
- * @param visitor a visitor, a function or an array of visitors
- */
-function visitedFlags(visitor: unknown): number {
-    if (typeof visitor === "function") {
-        return visitor.name === "" || !nodeVisitorKeys.has(visitor.name)
-            ? SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS
-            : 0;
-    }
-
-    if (visitor == null || typeof visitor !== "object") {
-        return 0;
-    }
-
-    let flags: number = 0;
-
-    for (const [key, value] of Object.entries(visitor)) {
-        if (Array.isArray(visitor)) {
-            flags |= visitedFlags(value);
-        } else if (key === "Value") {
-            flags |= SKIP_VALUES;
-        } else if (!nodeVisitorKeys.has(key)) {
-            flags |= SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS;
-        }
-    }
-
-    return flags;
-}
+export const SKIP_ALL: number = SKIP_VALUES | SKIP_AT_RULE_PRELUDES | SKIP_SELECTORS | SKIP_CUSTOM_PROPERTIES;
 
 /**
  * the skip flags of the mode of the options, 0 when the css must be parsed: css modules rename the selectors,
  * `validation: true` validates the css. in {@link ParseMode.WHITE_SPACE}, the values, the selectors and the preludes
- * are raw nodes, a visitor parses what it visits (see {@link visitedFlags}): the values of the custom properties stay
- * raw
+ * are raw nodes, whatever the visitor: its handlers receive the raw nodes and the raw tokens. the parse features
+ * ({@link Features.PARSE_AT_RULE_PRELUDES}, {@link Features.PARSE_SELECTORS}, {@link Features.PARSE_VALUES},
+ * {@link Features.PARSE_CUSTOM_PROPERTIES}) parse their part, without validation
  * @param mode the resolved mode, see `parseMode()`
  * @param options
  * @internal
  */
-export function skipFlags(mode: ParseMode, options: { validation?: unknown; module?: unknown; visitor?: unknown }): number {
+export function skipFlags(mode: ParseMode, options: { validation?: unknown; module?: unknown; features?: number }): number {
     if (mode !== ParseMode.WHITE_SPACE || options.module || options.validation === true) {
         return 0;
     }
 
-    const visited: number = visitedFlags(options.visitor);
+    const features: number = options.features ?? 0;
 
-    return visited === 0
-        ? SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS
-        : ((SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS) & ~visited) | SKIP_CUSTOM_PROPERTIES;
+    return (
+        (features & Features.PARSE_AT_RULE_PRELUDES ? 0 : SKIP_AT_RULE_PRELUDES) |
+        (features & Features.PARSE_SELECTORS ? 0 : SKIP_SELECTORS) |
+        (features & Features.PARSE_VALUES ? 0 : SKIP_VALUES) |
+        (features & Features.PARSE_CUSTOM_PROPERTIES ? 0 : SKIP_CUSTOM_PROPERTIES)
+    );
 }
 
 /**
@@ -400,7 +412,7 @@ export function parseRawNode(
     const last: Token = tokens[end - 1];
 
     if (arena.dataTypes[first] === EnumToken.AtRuleTokenType) {
-        if (!(skip & SKIP_PRELUDES_AND_SELECTORS)) {
+        if (!(skip & SKIP_AT_RULE_PRELUDES)) {
             return 0;
         }
 
@@ -421,7 +433,8 @@ export function parseRawNode(
                 : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last), RAW_PRELUDE);
 
         const node: AstNode = arena.createAtRule(
-            EnumToken.AtRuleNodeType,
+            // the rules of `@keyframes` are keyframe rules: `from {}`, see parseSelector()
+            atRuleNodeType(arena, arena.name[first]),
             arena.name[first],
             prelude,
             block,
@@ -435,7 +448,7 @@ export function parseRawNode(
     }
 
     if (block) {
-        if (!(skip & SKIP_PRELUDES_AND_SELECTORS)) {
+        if (!(skip & SKIP_SELECTORS)) {
             return 0;
         }
 
@@ -451,11 +464,10 @@ export function parseRawNode(
         return node;
     }
 
-    // a declaration: `name: value`. a declaration of the stylesheet is invalid: it is parsed and reported. the value of
-    // a custom property stays raw when the other values are parsed, see SKIP_CUSTOM_PROPERTIES
+    // a declaration: `name: value`. a declaration of the stylesheet is invalid: it is parsed and reported. the values
+    // of the custom properties have their own flag, see SKIP_CUSTOM_PROPERTIES
     if (
-        (!(skip & SKIP_VALUES) &&
-            !(skip & SKIP_CUSTOM_PROPERTIES && arena.dataTypes[first] === EnumToken.DashedIdenTokenType)) ||
+        !(skip & (arena.dataTypes[first] === EnumToken.DashedIdenTokenType ? SKIP_CUSTOM_PROPERTIES : SKIP_VALUES)) ||
         contextType === EnumToken.StyleSheetNodeType ||
         (arena.dataTypes[first] !== EnumToken.IdenTokenType && arena.dataTypes[first] !== EnumToken.DashedIdenTokenType)
     ) {
@@ -578,8 +590,9 @@ function trimEnd(codes: CodeUnits, start: number, end: number): number {
  * @param root the node the statements are appended to
  * @param preserveLicense the license comments (`/*!`) are kept
  * @param removeComments the comments are removed
- * @param skip the skip flags (see {@link skipFlags}): the selectors and the preludes are parsed without
- * {@link SKIP_PRELUDES_AND_SELECTORS}, the values without {@link SKIP_VALUES}
+ * @param skip the skip flags (see {@link skipFlags}): the preludes are parsed without {@link SKIP_AT_RULE_PRELUDES},
+ * the selectors without {@link SKIP_SELECTORS}, the values without {@link SKIP_VALUES}, the values of the custom
+ * properties without {@link SKIP_CUSTOM_PROPERTIES}
  * @param parse parses the statements whose selector, prelude or value is parsed, see {@link RawStatementParser}. with
  * no skip flag, every statement is parsed: the text is parsed by the sub-parsers, see `parseTextStatements()`
  * @param open the blocks that the end of the input leaves open are added to it
@@ -594,13 +607,15 @@ export function parseRawInput(
     root: AstNode,
     preserveLicense: boolean,
     removeComments: boolean,
-    skip: number = SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS,
+    skip: number = SKIP_ALL,
     parse: RawStatementParser | null = null,
     open: AstNode[] | null = null,
 ): number {
-    // the statements that are parsed: their selector or their prelude, their value. no skip flag: every statement
-    const parsePreludes: boolean = parse !== null && (skip & SKIP_PRELUDES_AND_SELECTORS) === 0;
+    // the statements that are parsed: their prelude, their selector, their value. no skip flag: every statement
+    const parsePreludes: boolean = parse !== null && (skip & SKIP_AT_RULE_PRELUDES) === 0;
+    const parseSelectors: boolean = parse !== null && (skip & SKIP_SELECTORS) === 0;
     const parseValues: boolean = parse !== null && (skip & SKIP_VALUES) === 0;
+    const parseCustomProperties: boolean = parse !== null && (skip & SKIP_CUSTOM_PROPERTIES) === 0;
     const parseAll: boolean = parse !== null && skip === 0;
 
     const codes: CodeUnits | undefined = arena.sourceCodes(source);
@@ -790,9 +805,11 @@ export function parseRawInput(
 
         if (
             parseAll ||
-            (codes[statement] === 0x40 || delimiter === 0x7b
+            (codes[statement] === 0x40
                 ? parsePreludes
-                : parseValues && colon !== -1 && context !== root && !(custom && skip & SKIP_CUSTOM_PROPERTIES))
+                : delimiter === 0x7b
+                  ? parseSelectors
+                  : (custom ? parseCustomProperties : parseValues) && colon !== -1 && context !== root)
         ) {
             parsed = true;
             node = (parse as RawStatementParser)(statement, t, delimiter, context) ?? 0;
@@ -811,7 +828,16 @@ export function parseRawInput(
 
             // `@charset` is followed by a single space and a double quoted string: it is dropped otherwise
             if (charsetStatus(codes, statement + 1, name, t, delimiter) !== -1) {
-                node = arena.createAtRule(EnumToken.AtRuleNodeType, nameId, prelude, block, null, RAW_NODE_STATUS, null);
+                node = arena.createAtRule(
+                    // the rules of `@keyframes` are keyframe rules: `from {}`, see parseSelector()
+                    atRuleNodeType(arena, nameId),
+                    nameId,
+                    prelude,
+                    block,
+                    null,
+                    RAW_NODE_STATUS,
+                    null,
+                );
                 // the location of an at-rule starts with its name
                 arena.setTokenLocation(node, source, statement + 1, preludeEnd);
             } else if (block) {

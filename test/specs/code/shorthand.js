@@ -1157,7 +1157,8 @@ border-block-start-width: 1px;
             ["the comments that precede `all` are kept", "a{/* c */color:red;all:revert}", "a{/* c */all:revert}", { removeComments: false }],
             ["`all` in a nested at-rule", "a{color:red;@media print{color:blue;all:unset;width:0}}", "a{color:red;@media print{all:unset;width:0}}"],
             ["`all` with a nested rule", "a{color:red;.b{color:blue}all:unset}", "a{all:unset;.b{color:blue}}"],
-            ["the descriptors of @font-face are kept", "@font-face{font-family:x;src:url(a.woff);all:unset}", "@font-face{font-family:x;src:url(a.woff);all:unset}"],
+            // `all` is not a descriptor of @font-face: it is not allowed
+            ["the descriptors of @font-face are kept", "@font-face{font-family:x;src:url(a.woff);all:unset}", "@font-face{font-family:x;src:url(a.woff)}"],
             ["the descriptors of @page are kept", "@page{margin:1cm;all:unset}", "@page{margin:1cm;all:unset}"],
             ["the keyframes are not changed", "@keyframes k{from{color:red;all:unset}}", "@keyframes k{0%{color:red;all:unset}}"],
             ["the declarations are kept without Features.REMOVE_DUPLICATE_DECLARATIONS", "a{color:red;all:unset;width:1px}", "a{color:red;all:unset;width:1px}", { features: Features.DEFAULT & ~Features.REMOVE_DUPLICATE_DECLARATIONS }],

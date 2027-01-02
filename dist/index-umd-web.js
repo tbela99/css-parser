@@ -1152,9 +1152,11 @@
          * not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are `false`.
          * the unparsed nodes have {@link EnumAstNodeStatus.Raw} and {@link EnumAstNodeStatus.Unvalidated}.
          *
-         * a visitor parses what it visits: the values with a `Value` handler, the values, the selectors and the preludes
-         * with a token handler, `All` or a function visitor. the values of the custom properties are not parsed. the node
-         * handlers (`Declaration`, `Rule`, `AtRule`, ...) receive raw nodes, parsed on demand with `validateSyntax()`
+         * a visitor does not parse anything: the handlers receive the raw nodes and the raw tokens (a raw value is one
+         * `Literal` token), a raw node is parsed on demand with `validateSyntax()`. the parse features parse their part
+         * into tokens, without validation: {@link Features.PARSE_AT_RULE_PRELUDES}, {@link Features.PARSE_SELECTORS},
+         * {@link Features.PARSE_VALUES}, {@link Features.PARSE_CUSTOM_PROPERTIES}:
+         * `{mode: ParseMode.WHITE_SPACE, features: Features.DEFAULT | Features.PARSE_VALUES}`
          */
         ParseMode[ParseMode["WHITE_SPACE"] = 3] = "WHITE_SPACE";
         /**
@@ -1299,6 +1301,27 @@
          * {@link DEFAULT} and {@link ALL}
          */
         Features[Features["TRACE_VALIDATION"] = 65536] = "TRACE_VALIDATION";
+        /**
+         * {@link ParseMode.WHITE_SPACE}: parse the preludes of the at-rules into tokens, without validation. they are raw
+         * text without the flag. the other modes ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+         */
+        Features[Features["PARSE_AT_RULE_PRELUDES"] = 131072] = "PARSE_AT_RULE_PRELUDES";
+        /**
+         * {@link ParseMode.WHITE_SPACE}: parse the selectors of the rules into tokens, without validation. they are raw text
+         * without the flag. the other modes ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+         */
+        Features[Features["PARSE_SELECTORS"] = 262144] = "PARSE_SELECTORS";
+        /**
+         * {@link ParseMode.WHITE_SPACE}: parse the values of the declarations into tokens, without validation, the custom
+         * properties excepted (see {@link PARSE_CUSTOM_PROPERTIES}). they are raw text without the flag. the other modes
+         * ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+         */
+        Features[Features["PARSE_VALUES"] = 524288] = "PARSE_VALUES";
+        /**
+         * {@link ParseMode.WHITE_SPACE}: parse the values of the custom properties into tokens, without validation. they are
+         * raw text without the flag. the other modes ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+         */
+        Features[Features["PARSE_CUSTOM_PROPERTIES"] = 1048576] = "PARSE_CUSTOM_PROPERTIES";
         /**
          * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
          * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
@@ -1542,6 +1565,8 @@
     	"@position-try": {
     		syntax: " @position-try <dashed-ident> { <declaration-list> } ",
     		descriptors: {
+    			"position-anchor": "<'position-anchor'>",
+    			"position-area": "<'position-area'>",
     			"align-self": "<'align-self'> | anchor-center",
     			"block-size": "<'block-size'>",
     			bottom: "<'bottom'>",
@@ -24979,14 +25004,51 @@
      */
     let nodeKeys = null;
     /**
-     * the key of the definition of a parsed syntax (`declarations/width`, `types/color`), see scripts/compile-syntax.ts.
-     * null if the syntax is not the syntax of a declaration, a type or a function (a descriptor, ...)
-     * @param syntaxes a syntax returned by {@link getParsedSyntax}
+     * the key of the compiled descriptors (`descriptors/@font-face/font-display`, see scripts/compile-syntax.ts), by parsed
+     * descriptor syntax, see {@link getSyntaxRule}
+     */
+    let descriptorKeys = new WeakMap();
+    /**
+     * the name of the at-rules of the syntax file, by definition node, see {@link descriptorKey}
+     */
+    let atRuleKeys = null;
+    /**
+     * the key of the compiled syntax of a descriptor (`descriptors/@font-face/font-display`). null when the descriptor is
+     * not the descriptor of the syntax file: a user descriptor, a descriptor whose syntax is not the syntax of the file
+     * @param nodes the definition nodes of the at-rule: the node found, and the definition of the syntax file
+     * @param name the name of the descriptor
+     * @param syntax the syntax of the descriptor
+     */
+    function descriptorKey(nodes, name, syntax) {
+        if (atRuleKeys === null) {
+            atRuleKeys = new Map();
+            for (const [key, value] of Object.entries(config$4.atRules ?? {})) {
+                atRuleKeys.set(value, key);
+            }
+        }
+        for (const node of nodes) {
+            const key = node === null ? undefined : atRuleKeys.get(node);
+            const descriptor = key === undefined
+                ? undefined
+                : config$4.atRules[key].descriptors?.[name];
+            if (descriptor !== undefined) {
+                return (typeof descriptor === "string" ? descriptor : descriptor.syntax) === syntax
+                    ? "descriptors/" + key + "/" + name
+                    : null;
+            }
+        }
+        return null;
+    }
+    /**
+     * the key of the definition of a parsed syntax (`declarations/width`, `types/color`, `descriptors/@property/inherits`),
+     * see scripts/compile-syntax.ts. null if the syntax is not the syntax of a declaration, a type, a function or a
+     * descriptor of the syntax file
+     * @param syntaxes a syntax returned by {@link getParsedSyntax}, or the syntax of a descriptor (see {@link getSyntaxRule})
      */
     function syntaxKey(syntaxes) {
         const node = syntaxNodes.get(syntaxes);
         if (node === undefined) {
-            return null;
+            return descriptorKeys.get(syntaxes) ?? null;
         }
         if (nodeKeys === null) {
             nodeKeys = new Map();
@@ -25354,11 +25416,36 @@
         return userSyntaxCount > 0 && userNodes.get(group)?.has(key) === true;
     }
     /**
+     * the names of the descriptors of the at-rules, the user at-rules included, see {@link isDescriptorName}
+     */
+    let descriptorNames = null;
+    /**
+     * true if a name is the name of a descriptor of an at-rule, a user at-rule included: `font-display`, `size`. a
+     * descriptor is not a declaration of the declarations group
+     * @param name
+     */
+    function isDescriptorName(name) {
+        if (descriptorNames === null) {
+            descriptorNames = new Set();
+            for (const node of [
+                ...Object.values(config$4.atRules),
+                ...(userNodes.get(exports.ValidationSyntaxGroupEnum.AtRules)?.values() ?? []),
+            ]) {
+                for (const descriptor of Object.keys(node.descriptors ?? {})) {
+                    descriptorNames.add(descriptor);
+                }
+            }
+        }
+        return descriptorNames.has(name);
+    }
+    /**
      * forget the parsed syntaxes and the results computed from them
      */
     function resetParsedSyntaxes() {
+        descriptorNames = null;
         parsedSyntaxes$1 = new WeakMap();
         syntaxNodes = new WeakMap();
+        descriptorKeys = new WeakMap();
         parsedExtensions = new WeakMap();
         parsedSelectors = new WeakMap();
         descriptorExtensions = new WeakMap();
@@ -25408,7 +25495,13 @@
             // @ts-ignore
             for (const [name, value] of Object.entries(node.descriptors)) {
                 // @ts-expect-error
-                propertyDescriptors[name] = parseSyntax(typeof value === "string" ? value : value.syntax);
+                const text = typeof value === "string" ? value : value.syntax;
+                propertyDescriptors[name] = parseSyntax(text);
+                // the compiled syntax of the descriptor, see syntaxKey()
+                const compiled = descriptorKey([node, lookupDefinition(group, key)], name, text);
+                if (compiled !== null) {
+                    descriptorKeys.set(propertyDescriptors[name], compiled);
+                }
                 // the user syntaxes of the descriptor, see userSyntax()
                 const user = extensions?.get(name);
                 if (user !== undefined) {
@@ -27024,7 +27117,7 @@
     /**
      * the compiled definitions, `group/name`, by index
      */
-    const keys = ["declarations/-moz-appearance", "declarations/-moz-background-clip", "declarations/-moz-binding", "declarations/-moz-border-bottom-colors", "declarations/-moz-border-left-colors", "declarations/-moz-border-radius-bottomleft", "declarations/-moz-border-radius-bottomright", "declarations/-moz-border-radius-topleft", "declarations/-moz-border-radius-topright", "declarations/-moz-border-right-colors", "declarations/-moz-border-top-colors", "declarations/-moz-context-properties", "declarations/-moz-control-character-visibility", "declarations/-moz-float-edge", "declarations/-moz-force-broken-image-icon", "declarations/-moz-orient", "declarations/-moz-osx-font-smoothing", "declarations/-moz-outline-radius", "declarations/-moz-outline-radius-bottomleft", "declarations/-moz-outline-radius-bottomright", "declarations/-moz-outline-radius-topleft", "declarations/-moz-outline-radius-topright", "declarations/-moz-padding-start", "declarations/-moz-stack-sizing", "declarations/-moz-text-blink", "declarations/-moz-user-focus", "declarations/-moz-user-input", "declarations/-moz-user-modify", "declarations/-moz-user-select", "declarations/-moz-window-dragging", "declarations/-moz-window-shadow", "declarations/-ms-accelerator", "declarations/-ms-block-progression", "declarations/-ms-content-zoom-chaining", "declarations/-ms-content-zoom-limit", "declarations/-ms-content-zoom-limit-max", "declarations/-ms-content-zoom-limit-min", "declarations/-ms-content-zoom-snap", "declarations/-ms-content-zoom-snap-points", "declarations/-ms-content-zoom-snap-type", "declarations/-ms-content-zooming", "declarations/-ms-filter", "declarations/-ms-flex-align", "declarations/-ms-flex-item-align", "declarations/-ms-flex-line-pack", "declarations/-ms-flex-negative", "declarations/-ms-flex-order", "declarations/-ms-flex-pack", "declarations/-ms-flex-positive", "declarations/-ms-flex-preferred-size", "declarations/-ms-flow-from", "declarations/-ms-flow-into", "declarations/-ms-grid-column-align", "declarations/-ms-grid-columns", "declarations/-ms-grid-row-align", "declarations/-ms-grid-rows", "declarations/-ms-high-contrast-adjust", "declarations/-ms-hyphenate-limit-chars", "declarations/-ms-hyphenate-limit-last", "declarations/-ms-hyphenate-limit-lines", "declarations/-ms-hyphenate-limit-zone", "declarations/-ms-ime-align", "declarations/-ms-interpolation-mode", "declarations/-ms-overflow-style", "declarations/-ms-scroll-chaining", "declarations/-ms-scroll-limit", "declarations/-ms-scroll-limit-x-max", "declarations/-ms-scroll-limit-x-min", "declarations/-ms-scroll-limit-y-max", "declarations/-ms-scroll-limit-y-min", "declarations/-ms-scroll-rails", "declarations/-ms-scroll-snap-points-x", "declarations/-ms-scroll-snap-points-y", "declarations/-ms-scroll-snap-type", "declarations/-ms-scroll-snap-x", "declarations/-ms-scroll-snap-y", "declarations/-ms-scroll-translation", "declarations/-ms-scrollbar-3dlight-color", "declarations/-ms-scrollbar-arrow-color", "declarations/-ms-scrollbar-base-color", "declarations/-ms-scrollbar-darkshadow-color", "declarations/-ms-scrollbar-face-color", "declarations/-ms-scrollbar-highlight-color", "declarations/-ms-scrollbar-shadow-color", "declarations/-ms-scrollbar-track-color", "declarations/-ms-text-autospace", "declarations/-ms-touch-select", "declarations/-ms-user-select", "declarations/-ms-wrap-flow", "declarations/-ms-wrap-margin", "declarations/-ms-wrap-through", "declarations/-webkit-appearance", "declarations/-webkit-background-clip", "declarations/-webkit-border-after", "declarations/-webkit-border-after-color", "declarations/-webkit-border-after-style", "declarations/-webkit-border-after-width", "declarations/-webkit-border-before", "declarations/-webkit-border-before-color", "declarations/-webkit-border-before-style", "declarations/-webkit-border-before-width", "declarations/-webkit-border-end", "declarations/-webkit-border-end-color", "declarations/-webkit-border-end-style", "declarations/-webkit-border-end-width", "declarations/-webkit-border-start", "declarations/-webkit-border-start-color", "declarations/-webkit-border-start-style", "declarations/-webkit-border-start-width", "declarations/-webkit-box-reflect", "declarations/-webkit-column-break-after", "declarations/-webkit-column-break-before", "declarations/-webkit-column-break-inside", "declarations/-webkit-font-smoothing", "declarations/-webkit-line-clamp", "declarations/-webkit-margin-end", "declarations/-webkit-mask", "declarations/-webkit-mask-attachment", "declarations/-webkit-mask-box-image", "declarations/-webkit-mask-clip", "declarations/-webkit-mask-composite", "declarations/-webkit-mask-origin", "declarations/-webkit-mask-position-x", "declarations/-webkit-mask-position-y", "declarations/-webkit-mask-repeat-x", "declarations/-webkit-mask-repeat-y", "declarations/-webkit-overflow-scrolling", "declarations/-webkit-print-color-adjust", "declarations/-webkit-tap-highlight-color", "declarations/-webkit-text-fill-color", "declarations/-webkit-text-security", "declarations/-webkit-text-stroke", "declarations/-webkit-text-stroke-color", "declarations/-webkit-text-stroke-width", "declarations/-webkit-touch-callout", "declarations/-webkit-user-drag", "declarations/-webkit-user-modify", "declarations/-webkit-user-select", "declarations/accent-color", "declarations/align-content", "declarations/align-items", "declarations/align-self", "declarations/align-tracks", "declarations/alignment-baseline", "declarations/all", "declarations/anchor-name", "declarations/anchor-scope", "declarations/animation", "declarations/animation-composition", "declarations/animation-delay", "declarations/animation-delay-end", "declarations/animation-delay-start", "declarations/animation-direction", "declarations/animation-duration", "declarations/animation-fill-mode", "declarations/animation-iteration-count", "declarations/animation-name", "declarations/animation-play-state", "declarations/animation-range", "declarations/animation-range-center", "declarations/animation-range-end", "declarations/animation-range-start", "declarations/animation-timeline", "declarations/animation-timing-function", "declarations/animation-trigger", "declarations/appearance", "declarations/aspect-ratio", "declarations/backdrop-filter", "declarations/backface-visibility", "declarations/background", "declarations/background-attachment", "declarations/background-blend-mode", "declarations/background-clip", "declarations/background-color", "declarations/background-image", "declarations/background-origin", "declarations/background-position", "declarations/background-position-block", "declarations/background-position-inline", "declarations/background-position-x", "declarations/background-position-y", "declarations/background-repeat", "declarations/background-repeat-block", "declarations/background-repeat-inline", "declarations/background-repeat-x", "declarations/background-repeat-y", "declarations/background-size", "declarations/baseline-shift", "declarations/baseline-source", "declarations/behavior", "declarations/block-ellipsis", "declarations/block-size", "declarations/block-step", "declarations/block-step-align", "declarations/block-step-insert", "declarations/block-step-round", "declarations/block-step-size", "declarations/bookmark-label", "declarations/bookmark-level", "declarations/bookmark-state", "declarations/border", "declarations/border-block", "declarations/border-block-clip", "declarations/border-block-color", "declarations/border-block-end", "declarations/border-block-end-clip", "declarations/border-block-end-color", "declarations/border-block-end-radius", "declarations/border-block-end-style", "declarations/border-block-end-width", "declarations/border-block-start", "declarations/border-block-start-clip", "declarations/border-block-start-color", "declarations/border-block-start-radius", "declarations/border-block-start-style", "declarations/border-block-start-width", "declarations/border-block-style", "declarations/border-block-width", "declarations/border-bottom", "declarations/border-bottom-clip", "declarations/border-bottom-color", "declarations/border-bottom-left-radius", "declarations/border-bottom-radius", "declarations/border-bottom-right-radius", "declarations/border-bottom-style", "declarations/border-bottom-width", "declarations/border-boundary", "declarations/border-clip", "declarations/border-collapse", "declarations/border-color", "declarations/border-end-end-radius", "declarations/border-end-start-radius", "declarations/border-image", "declarations/border-image-outset", "declarations/border-image-repeat", "declarations/border-image-slice", "declarations/border-image-source", "declarations/border-image-width", "declarations/border-inline", "declarations/border-inline-clip", "declarations/border-inline-color", "declarations/border-inline-end", "declarations/border-inline-end-clip", "declarations/border-inline-end-color", "declarations/border-inline-end-radius", "declarations/border-inline-end-style", "declarations/border-inline-end-width", "declarations/border-inline-start", "declarations/border-inline-start-clip", "declarations/border-inline-start-color", "declarations/border-inline-start-radius", "declarations/border-inline-start-style", "declarations/border-inline-start-width", "declarations/border-inline-style", "declarations/border-inline-width", "declarations/border-left", "declarations/border-left-clip", "declarations/border-left-color", "declarations/border-left-radius", "declarations/border-left-style", "declarations/border-left-width", "declarations/border-limit", "declarations/border-radius", "declarations/border-right", "declarations/border-right-clip", "declarations/border-right-color", "declarations/border-right-radius", "declarations/border-right-style", "declarations/border-right-width", "declarations/border-shape", "declarations/border-spacing", "declarations/border-start-end-radius", "declarations/border-start-start-radius", "declarations/border-style", "declarations/border-top", "declarations/border-top-clip", "declarations/border-top-color", "declarations/border-top-left-radius", "declarations/border-top-radius", "declarations/border-top-right-radius", "declarations/border-top-style", "declarations/border-top-width", "declarations/border-width", "declarations/bottom", "declarations/box-align", "declarations/box-decoration-break", "declarations/box-direction", "declarations/box-flex", "declarations/box-flex-group", "declarations/box-lines", "declarations/box-ordinal-group", "declarations/box-orient", "declarations/box-pack", "declarations/box-shadow", "declarations/box-shadow-blur", "declarations/box-shadow-color", "declarations/box-shadow-offset", "declarations/box-shadow-position", "declarations/box-shadow-spread", "declarations/box-sizing", "declarations/box-snap", "declarations/break-after", "declarations/break-before", "declarations/break-inside", "declarations/caption-side", "declarations/caret", "declarations/caret-animation", "declarations/caret-color", "declarations/caret-shape", "declarations/clear", "declarations/clip", "declarations/clip-path", "declarations/clip-rule", "declarations/color", "declarations/color-adjust", "declarations/color-interpolation", "declarations/color-interpolation-filters", "declarations/color-scheme", "declarations/column-count", "declarations/column-fill", "declarations/column-gap", "declarations/column-height", "declarations/column-rule", "declarations/column-rule-break", "declarations/column-rule-color", "declarations/column-rule-inset", "declarations/column-rule-inset-cap", "declarations/column-rule-inset-cap-end", "declarations/column-rule-inset-cap-start", "declarations/column-rule-inset-end", "declarations/column-rule-inset-junction", "declarations/column-rule-inset-junction-end", "declarations/column-rule-inset-junction-start", "declarations/column-rule-inset-start", "declarations/column-rule-style", "declarations/column-rule-visibility-items", "declarations/column-rule-width", "declarations/column-span", "declarations/column-width", "declarations/column-wrap", "declarations/columns", "declarations/composes", "declarations/contain", "declarations/contain-intrinsic-block-size", "declarations/contain-intrinsic-height", "declarations/contain-intrinsic-inline-size", "declarations/contain-intrinsic-size", "declarations/contain-intrinsic-width", "declarations/container", "declarations/container-name", "declarations/container-type", "declarations/content", "declarations/content-visibility", "declarations/continue", "declarations/copy-into", "declarations/corner", "declarations/corner-block-end", "declarations/corner-block-end-shape", "declarations/corner-block-start", "declarations/corner-block-start-shape", "declarations/corner-bottom", "declarations/corner-bottom-left", "declarations/corner-bottom-left-shape", "declarations/corner-bottom-right", "declarations/corner-bottom-right-shape", "declarations/corner-bottom-shape", "declarations/corner-end-end", "declarations/corner-end-end-shape", "declarations/corner-end-start", "declarations/corner-end-start-shape", "declarations/corner-inline-end", "declarations/corner-inline-end-shape", "declarations/corner-inline-start", "declarations/corner-inline-start-shape", "declarations/corner-left", "declarations/corner-left-shape", "declarations/corner-right", "declarations/corner-right-shape", "declarations/corner-shape", "declarations/corner-start-end", "declarations/corner-start-end-shape", "declarations/corner-start-start", "declarations/corner-start-start-shape", "declarations/corner-top", "declarations/corner-top-left", "declarations/corner-top-left-shape", "declarations/corner-top-right", "declarations/corner-top-right-shape", "declarations/corner-top-shape", "declarations/counter-increment", "declarations/counter-reset", "declarations/counter-set", "declarations/cue", "declarations/cue-after", "declarations/cue-before", "declarations/cursor", "declarations/cx", "declarations/cy", "declarations/d", "declarations/direction", "declarations/display", "declarations/display-visibility", "declarations/dominant-baseline", "declarations/dynamic-range-limit", "declarations/empty-cells", "declarations/environment", "declarations/environment-intensity", "declarations/environment-map", "declarations/environment-rotate", "declarations/event-trigger", "declarations/event-trigger-name", "declarations/event-trigger-source", "declarations/field-sizing", "declarations/fill", "declarations/fill-break", "declarations/fill-color", "declarations/fill-image", "declarations/fill-opacity", "declarations/fill-origin", "declarations/fill-position", "declarations/fill-repeat", "declarations/fill-rule", "declarations/fill-size", "declarations/filter", "declarations/fit-tolerance", "declarations/flex", "declarations/flex-basis", "declarations/flex-direction", "declarations/flex-flow", "declarations/flex-grow", "declarations/flex-line-count", "declarations/flex-shrink", "declarations/flex-wrap", "declarations/float", "declarations/float-defer", "declarations/float-offset", "declarations/float-reference", "declarations/flood-color", "declarations/flood-opacity", "declarations/flow-from", "declarations/flow-into", "declarations/font", "declarations/font-family", "declarations/font-feature-settings", "declarations/font-kerning", "declarations/font-language-override", "declarations/font-optical-sizing", "declarations/font-palette", "declarations/font-size", "declarations/font-size-adjust", "declarations/font-smooth", "declarations/font-style", "declarations/font-synthesis", "declarations/font-synthesis-position", "declarations/font-synthesis-small-caps", "declarations/font-synthesis-style", "declarations/font-synthesis-weight", "declarations/font-variant", "declarations/font-variant-alternates", "declarations/font-variant-caps", "declarations/font-variant-east-asian", "declarations/font-variant-emoji", "declarations/font-variant-ligatures", "declarations/font-variant-numeric", "declarations/font-variant-position", "declarations/font-variation-settings", "declarations/font-weight", "declarations/font-width", "declarations/footnote-display", "declarations/footnote-policy", "declarations/forced-color-adjust", "declarations/frame-sizing", "declarations/front-limit", "declarations/gap", "declarations/glyph-orientation-horizontal", "declarations/glyph-orientation-vertical", "declarations/grid", "declarations/grid-area", "declarations/grid-auto-columns", "declarations/grid-auto-flow", "declarations/grid-auto-rows", "declarations/grid-column", "declarations/grid-column-end", "declarations/grid-column-start", "declarations/grid-row", "declarations/grid-row-end", "declarations/grid-row-start", "declarations/grid-template", "declarations/grid-template-areas", "declarations/grid-template-columns", "declarations/grid-template-rows", "declarations/hanging-punctuation", "declarations/height", "declarations/hyphenate-character", "declarations/hyphenate-limit-chars", "declarations/hyphenate-limit-last", "declarations/hyphenate-limit-lines", "declarations/hyphenate-limit-zone", "declarations/hyphens", "declarations/image-animation", "declarations/image-orientation", "declarations/image-rendering", "declarations/image-resolution", "declarations/ime-mode", "declarations/initial-letter", "declarations/initial-letter-align", "declarations/initial-letter-wrap", "declarations/inline-size", "declarations/inline-sizing", "declarations/input-security", "declarations/inset", "declarations/inset-back", "declarations/inset-block", "declarations/inset-block-end", "declarations/inset-block-start", "declarations/inset-bottom", "declarations/inset-front", "declarations/inset-inline", "declarations/inset-inline-end", "declarations/inset-inline-start", "declarations/inset-left", "declarations/inset-right", "declarations/inset-top", "declarations/interactivity", "declarations/interest-delay", "declarations/interest-delay-end", "declarations/interest-delay-start", "declarations/interpolate-size", "declarations/isolation", "declarations/justify-content", "declarations/justify-items", "declarations/justify-self", "declarations/justify-tracks", "declarations/kerning", "declarations/left", "declarations/letter-spacing", "declarations/lighting-color", "declarations/line-break", "declarations/line-clamp", "declarations/line-fit-edge", "declarations/line-grid", "declarations/line-height", "declarations/line-height-step", "declarations/line-padding", "declarations/line-snap", "declarations/link-parameters", "declarations/list-style", "declarations/list-style-image", "declarations/list-style-position", "declarations/list-style-type", "declarations/margin", "declarations/margin-block", "declarations/margin-block-end", "declarations/margin-block-start", "declarations/margin-bottom", "declarations/margin-break", "declarations/margin-inline", "declarations/margin-inline-end", "declarations/margin-inline-start", "declarations/margin-left", "declarations/margin-right", "declarations/margin-top", "declarations/margin-trim", "declarations/marker", "declarations/marker-end", "declarations/marker-mid", "declarations/marker-side", "declarations/marker-start", "declarations/mask", "declarations/mask-border", "declarations/mask-border-mode", "declarations/mask-border-outset", "declarations/mask-border-repeat", "declarations/mask-border-slice", "declarations/mask-border-source", "declarations/mask-border-width", "declarations/mask-clip", "declarations/mask-composite", "declarations/mask-image", "declarations/mask-mode", "declarations/mask-origin", "declarations/mask-position", "declarations/mask-repeat", "declarations/mask-size", "declarations/mask-type", "declarations/masonry-auto-flow", "declarations/math-depth", "declarations/math-shift", "declarations/math-style", "declarations/max-block-size", "declarations/max-height", "declarations/max-inline-size", "declarations/max-lines", "declarations/max-size", "declarations/max-width", "declarations/min-block-size", "declarations/min-height", "declarations/min-inline-size", "declarations/min-intrinsic-sizing", "declarations/min-size", "declarations/min-width", "declarations/mix-blend-mode", "declarations/nav-down", "declarations/nav-left", "declarations/nav-right", "declarations/nav-up", "declarations/object-fit", "declarations/object-position", "declarations/object-view-box", "declarations/offset", "declarations/offset-anchor", "declarations/offset-distance", "declarations/offset-path", "declarations/offset-position", "declarations/offset-rotate", "declarations/opacity", "declarations/order", "declarations/orphans", "declarations/outline", "declarations/outline-color", "declarations/outline-offset", "declarations/outline-style", "declarations/outline-width", "declarations/overflow", "declarations/overflow-anchor", "declarations/overflow-block", "declarations/overflow-clip-box", "declarations/overflow-clip-margin", "declarations/overflow-clip-margin-block", "declarations/overflow-clip-margin-block-end", "declarations/overflow-clip-margin-block-start", "declarations/overflow-clip-margin-bottom", "declarations/overflow-clip-margin-inline", "declarations/overflow-clip-margin-inline-end", "declarations/overflow-clip-margin-inline-start", "declarations/overflow-clip-margin-left", "declarations/overflow-clip-margin-right", "declarations/overflow-clip-margin-top", "declarations/overflow-inline", "declarations/overflow-wrap", "declarations/overflow-x", "declarations/overflow-y", "declarations/overlay", "declarations/overscroll-behavior", "declarations/overscroll-behavior-block", "declarations/overscroll-behavior-inline", "declarations/overscroll-behavior-x", "declarations/overscroll-behavior-y", "declarations/overscroll-container-type", "declarations/padding", "declarations/padding-block", "declarations/padding-block-end", "declarations/padding-block-start", "declarations/padding-bottom", "declarations/padding-inline", "declarations/padding-inline-end", "declarations/padding-inline-start", "declarations/padding-left", "declarations/padding-right", "declarations/padding-top", "declarations/page", "declarations/page-break-after", "declarations/page-break-before", "declarations/page-break-inside", "declarations/paint-order", "declarations/path-length", "declarations/pause", "declarations/pause-after", "declarations/pause-before", "declarations/perspective", "declarations/perspective-origin", "declarations/place-content", "declarations/place-items", "declarations/place-self", "declarations/pointer-events", "declarations/pointer-timeline", "declarations/pointer-timeline-axis", "declarations/pointer-timeline-name", "declarations/portal-action", "declarations/portal-stage", "declarations/portal-transform", "declarations/position", "declarations/position-anchor", "declarations/position-area", "declarations/position-context", "declarations/position-try", "declarations/position-try-fallbacks", "declarations/position-try-options", "declarations/position-try-order", "declarations/position-visibility", "declarations/print-color-adjust", "declarations/quotes", "declarations/r", "declarations/reading-flow", "declarations/reading-order", "declarations/region-fragment", "declarations/resize", "declarations/rest", "declarations/rest-after", "declarations/rest-before", "declarations/right", "declarations/rotate", "declarations/row-gap", "declarations/row-rule", "declarations/row-rule-break", "declarations/row-rule-color", "declarations/row-rule-inset", "declarations/row-rule-inset-cap", "declarations/row-rule-inset-cap-end", "declarations/row-rule-inset-cap-start", "declarations/row-rule-inset-end", "declarations/row-rule-inset-junction", "declarations/row-rule-inset-junction-end", "declarations/row-rule-inset-junction-start", "declarations/row-rule-inset-start", "declarations/row-rule-style", "declarations/row-rule-visibility-items", "declarations/row-rule-width", "declarations/ruby-align", "declarations/ruby-merge", "declarations/ruby-overhang", "declarations/ruby-position", "declarations/rule", "declarations/rule-break", "declarations/rule-color", "declarations/rule-inset", "declarations/rule-inset-cap", "declarations/rule-inset-end", "declarations/rule-inset-junction", "declarations/rule-inset-start", "declarations/rule-overlap", "declarations/rule-style", "declarations/rule-visibility-items", "declarations/rule-width", "declarations/rx", "declarations/ry", "declarations/scale", "declarations/scroll-axis-lock", "declarations/scroll-behavior", "declarations/scroll-initial-target", "declarations/scroll-margin", "declarations/scroll-margin-block", "declarations/scroll-margin-block-end", "declarations/scroll-margin-block-start", "declarations/scroll-margin-bottom", "declarations/scroll-margin-inline", "declarations/scroll-margin-inline-end", "declarations/scroll-margin-inline-start", "declarations/scroll-margin-left", "declarations/scroll-margin-right", "declarations/scroll-margin-top", "declarations/scroll-marker-group", "declarations/scroll-padding", "declarations/scroll-padding-block", "declarations/scroll-padding-block-end", "declarations/scroll-padding-block-start", "declarations/scroll-padding-bottom", "declarations/scroll-padding-inline", "declarations/scroll-padding-inline-end", "declarations/scroll-padding-inline-start", "declarations/scroll-padding-left", "declarations/scroll-padding-right", "declarations/scroll-padding-top", "declarations/scroll-snap-align", "declarations/scroll-snap-coordinate", "declarations/scroll-snap-destination", "declarations/scroll-snap-points-x", "declarations/scroll-snap-points-y", "declarations/scroll-snap-stop", "declarations/scroll-snap-type", "declarations/scroll-snap-type-x", "declarations/scroll-snap-type-y", "declarations/scroll-target-group", "declarations/scroll-timeline", "declarations/scroll-timeline-axis", "declarations/scroll-timeline-name", "declarations/scrollbar-color", "declarations/scrollbar-gutter", "declarations/scrollbar-width", "declarations/shape-image-threshold", "declarations/shape-inside", "declarations/shape-margin", "declarations/shape-outside", "declarations/shape-padding", "declarations/shape-rendering", "declarations/size", "declarations/slider-orientation", "declarations/spatial", "declarations/spatial-navigation-action", "declarations/spatial-navigation-contain", "declarations/spatial-navigation-function", "declarations/speak", "declarations/speak-as", "declarations/stop-color", "declarations/stop-opacity", "declarations/string-set", "declarations/stroke", "declarations/stroke-align", "declarations/stroke-alignment", "declarations/stroke-break", "declarations/stroke-color", "declarations/stroke-dash-corner", "declarations/stroke-dash-justify", "declarations/stroke-dashadjust", "declarations/stroke-dasharray", "declarations/stroke-dashcorner", "declarations/stroke-dashoffset", "declarations/stroke-image", "declarations/stroke-linecap", "declarations/stroke-linejoin", "declarations/stroke-miterlimit", "declarations/stroke-opacity", "declarations/stroke-origin", "declarations/stroke-position", "declarations/stroke-repeat", "declarations/stroke-size", "declarations/stroke-width", "declarations/tab-size", "declarations/table-layout", "declarations/text-align", "declarations/text-align-all", "declarations/text-align-last", "declarations/text-anchor", "declarations/text-autospace", "declarations/text-autospace-size", "declarations/text-box", "declarations/text-box-edge", "declarations/text-box-trim", "declarations/text-combine-upright", "declarations/text-decoration", "declarations/text-decoration-color", "declarations/text-decoration-inset", "declarations/text-decoration-line", "declarations/text-decoration-skip", "declarations/text-decoration-skip-box", "declarations/text-decoration-skip-ink", "declarations/text-decoration-skip-self", "declarations/text-decoration-skip-spaces", "declarations/text-decoration-style", "declarations/text-decoration-thickness", "declarations/text-emphasis", "declarations/text-emphasis-color", "declarations/text-emphasis-position", "declarations/text-emphasis-skip", "declarations/text-emphasis-style", "declarations/text-fit", "declarations/text-group-align", "declarations/text-indent", "declarations/text-justify", "declarations/text-orientation", "declarations/text-overflow", "declarations/text-rendering", "declarations/text-shadow", "declarations/text-size-adjust", "declarations/text-spacing", "declarations/text-spacing-trim", "declarations/text-transform", "declarations/text-underline-offset", "declarations/text-underline-position", "declarations/text-wrap", "declarations/text-wrap-mode", "declarations/text-wrap-style", "declarations/timeline-scope", "declarations/timeline-trigger", "declarations/timeline-trigger-activation-range", "declarations/timeline-trigger-activation-range-end", "declarations/timeline-trigger-activation-range-start", "declarations/timeline-trigger-active-range", "declarations/timeline-trigger-active-range-end", "declarations/timeline-trigger-active-range-start", "declarations/timeline-trigger-name", "declarations/timeline-trigger-range", "declarations/timeline-trigger-source", "declarations/top", "declarations/touch-action", "declarations/transform", "declarations/transform-box", "declarations/transform-origin", "declarations/transform-style", "declarations/transition", "declarations/transition-behavior", "declarations/transition-delay", "declarations/transition-duration", "declarations/transition-property", "declarations/transition-timing-function", "declarations/translate", "declarations/trigger-scope", "declarations/unicode-bidi", "declarations/user-select", "declarations/vector-effect", "declarations/vertical-align", "declarations/view-timeline", "declarations/view-timeline-axis", "declarations/view-timeline-inset", "declarations/view-timeline-name", "declarations/view-transition-class", "declarations/view-transition-group", "declarations/view-transition-name", "declarations/view-transition-scope", "declarations/visibility", "declarations/voice-balance", "declarations/voice-duration", "declarations/voice-family", "declarations/voice-pitch", "declarations/voice-range", "declarations/voice-rate", "declarations/voice-stress", "declarations/voice-volume", "declarations/white-space", "declarations/white-space-collapse", "declarations/white-space-trim", "declarations/widows", "declarations/width", "declarations/will-change", "declarations/window-drag", "declarations/word-break", "declarations/word-space-transform", "declarations/word-spacing", "declarations/wrap-after", "declarations/wrap-before", "declarations/wrap-flow", "declarations/wrap-inside", "declarations/wrap-through", "declarations/writing-mode", "declarations/x", "declarations/y", "declarations/z-align-items", "declarations/z-align-self", "declarations/z-index", "declarations/zoom", "syntaxes/-legacy-gradient", "syntaxes/-legacy-linear-gradient", "syntaxes/-legacy-linear-gradient-arguments", "syntaxes/-legacy-radial-gradient", "syntaxes/-legacy-radial-gradient-arguments", "syntaxes/-legacy-radial-gradient-shape", "syntaxes/-legacy-radial-gradient-size", "syntaxes/-legacy-repeating-linear-gradient", "syntaxes/-legacy-repeating-radial-gradient", "syntaxes/-ms-filter-function", "syntaxes/-ms-filter-function-legacy", "syntaxes/-ms-filter-function-list", "syntaxes/-ms-filter-function-progid", "syntaxes/-non-standard-color", "syntaxes/-non-standard-display", "syntaxes/-non-standard-font", "syntaxes/-non-standard-generic-family", "syntaxes/-non-standard-image-rendering", "syntaxes/-non-standard-overflow", "syntaxes/-non-standard-size", "syntaxes/-non-standard-text-align", "syntaxes/-webkit-gradient()", "syntaxes/-webkit-gradient-color-stop", "syntaxes/-webkit-gradient-point", "syntaxes/-webkit-gradient-radius", "syntaxes/-webkit-gradient-type", "syntaxes/-webkit-mask-box-repeat", "syntaxes/abs()", "syntaxes/acos()", "syntaxes/age", "syntaxes/alpha()", "syntaxes/anchor()", "syntaxes/anchor-size()", "syntaxes/animation-action", "syntaxes/asin()", "syntaxes/at-rule()", "syntaxes/atan()", "syntaxes/atan2()", "syntaxes/attr()", "syntaxes/attr-fallback", "syntaxes/blur()", "syntaxes/bottom", "syntaxes/brightness()", "syntaxes/calc()", "syntaxes/calc-interpolate()", "syntaxes/calc-mix()", "syntaxes/calc-size()", "syntaxes/change()", "syntaxes/circle()", "syntaxes/clamp()", "syntaxes/click()", "syntaxes/color()", "syntaxes/color-interpolate()", "syntaxes/color-layers()", "syntaxes/color-mix()", "syntaxes/composes-selector", "syntaxes/composite-style", "syntaxes/conic-gradient()", "syntaxes/content()", "syntaxes/contrast()", "syntaxes/contrast-color()", "syntaxes/control-value()", "syntaxes/cos()", "syntaxes/counter()", "syntaxes/counters()", "syntaxes/cross-fade()", "syntaxes/cubic-bezier()", "syntaxes/cycle()", "syntaxes/dblclick()", "syntaxes/declaration", "syntaxes/declaration-list", "syntaxes/device-cmyk()", "syntaxes/drop-shadow()", "syntaxes/dynamic-range-limit-mix()", "syntaxes/element()", "syntaxes/ellipse()", "syntaxes/env()", "syntaxes/exp()", "syntaxes/fade()", "syntaxes/family-name", "syntaxes/filter()", "syntaxes/first-valid()", "syntaxes/fit-content()", "syntaxes/focusin()", "syntaxes/focusout()", "syntaxes/font-feature-custom-ident", "syntaxes/font-feature-custom-ident-character-variant", "syntaxes/font-feature-custom-ident-list", "syntaxes/font-format()", "syntaxes/font-format-values", "syntaxes/font-src-list", "syntaxes/font-tech()", "syntaxes/font-tech-patch-values", "syntaxes/forgiving-relative-selector-list", "syntaxes/forgiving-selector-list", "syntaxes/freeform-gradient()", "syntaxes/function-name", "syntaxes/gender", "syntaxes/generic-complete", "syntaxes/generic-family", "syntaxes/generic-incomplete", "syntaxes/generic-script-specific", "syntaxes/grayscale()", "syntaxes/hdr-color()", "syntaxes/hsl()", "syntaxes/hsla()", "syntaxes/hue-rotate()", "syntaxes/hwb()", "syntaxes/hypot()", "syntaxes/ictcp()", "syntaxes/id", "syntaxes/ident()", "syntaxes/if()", "syntaxes/image()", "syntaxes/image-set()", "syntaxes/inherit()", "syntaxes/input()", "syntaxes/inset()", "syntaxes/inset-area", "syntaxes/interpolate()", "syntaxes/intrinsic-size-keyword", "syntaxes/invert()", "syntaxes/jzazbz()", "syntaxes/jzczhz()", "syntaxes/keyframe-selectors", "syntaxes/keypress()", "syntaxes/lab()", "syntaxes/language-code", "syntaxes/lch()", "syntaxes/leader()", "syntaxes/left", "syntaxes/level", "syntaxes/light-dark()", "syntaxes/linear()", "syntaxes/linear-gradient()", "syntaxes/log()", "syntaxes/matrix()", "syntaxes/matrix3d()", "syntaxes/max()", "syntaxes/media()", "syntaxes/media-query-list", "syntaxes/mesh-gradient()", "syntaxes/min()", "syntaxes/minmax()", "syntaxes/mod()", "syntaxes/named-feature()", "syntaxes/number-one-or-greater", "syntaxes/number-zero-one", "syntaxes/oklab()", "syntaxes/oklch()", "syntaxes/opacity()", "syntaxes/outline-radius", "syntaxes/paint()", "syntaxes/palette-mix()", "syntaxes/param()", "syntaxes/path()", "syntaxes/perspective()", "syntaxes/pointer()", "syntaxes/pointerdown()", "syntaxes/pointerenter()", "syntaxes/pointerleave()", "syntaxes/pointerup()", "syntaxes/polygon()", "syntaxes/pow()", "syntaxes/progress()", "syntaxes/radial-gradient()", "syntaxes/random()", "syntaxes/random-item()", "syntaxes/ray()", "syntaxes/rect()", "syntaxes/relative-hsl-component", "syntaxes/relative-hwb-component", "syntaxes/relative-lab-component", "syntaxes/relative-lch-component", "syntaxes/relative-rgb-component", "syntaxes/rem()", "syntaxes/repeating-conic-gradient()", "syntaxes/repeating-linear-gradient()", "syntaxes/repeating-radial-gradient()", "syntaxes/rgb()", "syntaxes/rgba()", "syntaxes/right", "syntaxes/rotate()", "syntaxes/rotate3d()", "syntaxes/rotateX()", "syntaxes/rotateY()", "syntaxes/rotateZ()", "syntaxes/round()", "syntaxes/running()", "syntaxes/saturate()", "syntaxes/scale()", "syntaxes/scale3d()", "syntaxes/scaleX()", "syntaxes/scaleY()", "syntaxes/scaleZ()", "syntaxes/scroll()", "syntaxes/scroll-state()", "syntaxes/scroll-state-feature", "syntaxes/scroll-state-feature-boolean", "syntaxes/scroll-state-feature-plain", "syntaxes/scroll-state-feature-scrollable", "syntaxes/scroll-state-feature-scrolled", "syntaxes/scroll-state-feature-snapped", "syntaxes/scroll-state-feature-stuck", "syntaxes/selector()", "syntaxes/sepia()", "syntaxes/shape()", "syntaxes/sibling-count()", "syntaxes/sibling-index()", "syntaxes/sign()", "syntaxes/sin()", "syntaxes/size-feature", "syntaxes/size-keyword", "syntaxes/skew()", "syntaxes/skewX()", "syntaxes/skewY()", "syntaxes/snap-block()", "syntaxes/snap-inline()", "syntaxes/sqrt()", "syntaxes/src()", "syntaxes/steps()", "syntaxes/string()", "syntaxes/stripes()", "syntaxes/style-condition", "syntaxes/style-feature-name", "syntaxes/superellipse()", "syntaxes/supports()", "syntaxes/supports-condition-name", "syntaxes/svg-length", "syntaxes/svg-writing-mode", "syntaxes/symbols()", "syntaxes/tan()", "syntaxes/target-counter()", "syntaxes/target-counters()", "syntaxes/target-name", "syntaxes/target-text()", "syntaxes/timeline-range-center-subject", "syntaxes/timeline-range-name", "syntaxes/top", "syntaxes/transform-interpolate()", "syntaxes/transform-mix()", "syntaxes/translate()", "syntaxes/translate3d()", "syntaxes/translateX()", "syntaxes/translateY()", "syntaxes/translateZ()", "syntaxes/type()", "syntaxes/url()", "syntaxes/url-modifier", "syntaxes/url-pattern()", "syntaxes/url-set", "syntaxes/var()", "syntaxes/view()", "syntaxes/voice-family-name", "syntaxes/whole-value", "syntaxes/x", "syntaxes/xywh()", "syntaxes/y", "types/2d-gradient", "types/a-n-plus-b", "types/absolute-size", "types/alpha-value", "types/alt-text", "types/anchor-name", "types/anchor-side", "types/anchor-size", "types/anchored-in-parens", "types/anchored-query", "types/angle-percentage", "types/angular-color-hint", "types/angular-color-stop", "types/angular-color-stop-list", "types/animateable-feature", "types/arc-command", "types/arc-size", "types/arc-sweep", "types/attachment", "types/attr-args", "types/attr-matcher", "types/attr-modifier", "types/attr-name", "types/attr-type", "types/attr-unit", "types/attribute-selector", "types/auto-line-color-list", "types/auto-line-style-list", "types/auto-line-width-list", "types/auto-repeat", "types/auto-repeat-line-color", "types/auto-repeat-line-style", "types/auto-repeat-line-width", "types/auto-track-list", "types/autospace", "types/axis", "types/base-descriptor", "types/baseline-metric", "types/baseline-position", "types/basic-shape", "types/basic-shape-rect", "types/bg-clip", "types/bg-image", "types/bg-layer", "types/bg-position", "types/bg-size", "types/blend-mode", "types/boolean-expr", "types/border-radius", "types/box-size", "types/calc-keyword", "types/calc-product", "types/calc-size-basis", "types/calc-sum", "types/calc-value", "types/cf-image", "types/class-selector", "types/clip-source", "types/cmyk-component", "types/color", "types/color-base", "types/color-font-tech", "types/color-function", "types/color-interpolation-method", "types/color-space", "types/color-stop", "types/color-stop-angle", "types/color-stop-length", "types/color-stop-list", "types/color-stripe", "types/colorspace-params", "types/combinator", "types/command-end-point", "types/common-lig-values", "types/compat-auto", "types/compat-special", "types/complex-real-selector", "types/complex-real-selector-list", "types/complex-selector", "types/complex-selector-list", "types/complex-selector-unit", "types/composite-mode", "types/compositing-operator", "types/compound-selector", "types/compound-selector-list", "types/conic-gradient-syntax", "types/container-condition", "types/container-name", "types/container-query", "types/container-query-list", "types/content-distribution", "types/content-level", "types/content-list", "types/content-position", "types/content-replacement", "types/contextual-alt-values", "types/control-point", "types/coord-box", "types/coordinate-pair", "types/corner-shape-value", "types/counter", "types/counter-name", "types/counter-style", "types/counter-style-name", "types/cross-origin-modifier", "types/css-type", "types/cubic-bezier-easing-function", "types/cursor-image", "types/cursor-predefined", "types/curve-command", "types/custom-arg", "types/custom-color-space", "types/custom-params", "types/custom-selector", "types/dasharray", "types/dashndashdigit-ident", "types/default-value", "types/deprecated-color", "types/discretionary-lig-values", "types/display-box", "types/display-inside", "types/display-internal", "types/display-legacy", "types/display-listitem", "types/display-outside", "types/easing-function", "types/east-asian-variant-values", "types/east-asian-width-values", "types/env-args", "types/event-function", "types/explicit-track-list", "types/feature-tag-value", "types/filter-function", "types/filter-value-list", "types/final-bg-layer", "types/fixed-breadth", "types/fixed-repeat", "types/fixed-size", "types/font-family-name", "types/font-feature-index", "types/font-feature-value-name", "types/font-features-tech", "types/font-format", "types/font-src", "types/font-tech", "types/font-variant-css2", "types/font-weight-absolute", "types/font-width-css3", "types/form-control-identifier", "types/freeform-color-stop", "types/frequency-percentage", "types/function-parameter", "types/gap-auto-repeat-rule", "types/gap-auto-rule-list", "types/gap-repeat-rule", "types/gap-rule", "types/gap-rule-list", "types/gap-rule-or-repeat", "types/general-enclosed", "types/generic-font-complete", "types/generic-font-family", "types/generic-font-incomplete", "types/generic-font-script-specific", "types/generic-voice", "types/geometry-box", "types/gradient", "types/grid-line", "types/highlight-name-selector", "types/historical-lig-values", "types/horizontal-line-command", "types/hue", "types/hue-interpolation-method", "types/id-selector", "types/ident-arg", "types/ident-args", "types/if-args", "types/if-args-branch", "types/if-branch", "types/if-condition", "types/if-test", "types/image", "types/image-1D", "types/image-set-option", "types/image-src", "types/image-tags", "types/import-conditions", "types/inflexible-breadth", "types/inherit-args", "types/init-descriptor", "types/init-descriptor-name", "types/input-position", "types/inset-value", "types/integer", "types/integrity-modifier", "types/isolation-mode", "types/keyframe-block", "types/keyframe-selector", "types/keyframes-name", "types/layer-name", "types/layout-box", "types/leader-type", "types/legacy-border-radius-syntax", "types/legacy-device-cmyk-syntax", "types/legacy-hsl-syntax", "types/legacy-hsla-syntax", "types/legacy-pseudo-element-selector", "types/legacy-rgb-syntax", "types/legacy-rgba-syntax", "types/length-percentage", "types/light-dark-color", "types/light-dark-image", "types/line-color-list", "types/line-color-or-repeat", "types/line-command", "types/line-name-list", "types/line-names", "types/line-style", "types/line-style-list", "types/line-style-or-repeat", "types/line-width", "types/line-width-list", "types/line-width-or-repeat", "types/linear-color-hint", "types/linear-color-stop", "types/linear-easing-function", "types/linear-gradient-syntax", "types/location-descriptor", "types/location-name", "types/location-rule", "types/marker-ref", "types/mask-layer", "types/mask-reference", "types/mask-source", "types/masking-mode", "types/media-and", "types/media-condition", "types/media-condition-without-or", "types/media-feature", "types/media-import-condition", "types/media-in-parens", "types/media-not", "types/media-or", "types/media-query", "types/media-type", "types/mesh-absolute-position", "types/mesh-point", "types/mesh-relative-control-point", "types/mesh-relative-position", "types/mf-boolean", "types/mf-comparison", "types/mf-eq", "types/mf-gt", "types/mf-lt", "types/mf-name", "types/mf-plain", "types/mf-range", "types/mf-value", "types/modern-device-cmyk-syntax", "types/modern-hsl-syntax", "types/modern-hsla-syntax", "types/modern-rgb-syntax", "types/modern-rgba-syntax", "types/move-command", "types/mq-boolean", "types/n-dimension", "types/name-repeat", "types/named-color", "types/namespace-prefix", "types/navigation-condition", "types/navigation-in-parens", "types/navigation-location", "types/navigation-location-between-test", "types/navigation-location-test", "types/navigation-phase-keyword", "types/navigation-phase-test", "types/navigation-relation", "types/navigation-test", "types/navigation-type-keyword", "types/navigation-type-test", "types/ndash-dimension", "types/ndashdigit-dimension", "types/ndashdigit-ident", "types/ns-prefix", "types/number-optional-number", "types/numeric-figure-values", "types/numeric-fraction-values", "types/numeric-spacing-values", "types/offset-path", "types/opacity-value", "types/opentype-tag", "types/outline-line-style", "types/overflow-position", "types/page-selector", "types/page-selector-list", "types/page-size", "types/paint", "types/paint-box", "types/palette-identifier", "types/param-spec", "types/pattern-descriptor", "types/pointer-axis", "types/pointer-source", "types/points", "types/polar-color-space", "types/position", "types/position-area", "types/position-area-query", "types/position-four", "types/position-one", "types/position-three", "types/position-two", "types/predefined-rgb", "types/predefined-rgb-params", "types/progress-source", "types/pseudo-class-selector", "types/pseudo-compound-selector", "types/pseudo-element-selector", "types/pseudo-page", "types/pt-class-selector", "types/pt-name-and-class-selector", "types/pt-name-selector", "types/query-in-parens", "types/quote", "types/radial-extent", "types/radial-gradient-syntax", "types/radial-shape", "types/radial-size", "types/random-cache-key", "types/random-item-args", "types/random-key", "types/random-ua-ident", "types/ratio", "types/ray-size", "types/rectangular-color-space", "types/referrer-policy-modifier", "types/relative-control-point", "types/relative-real-selector", "types/relative-real-selector-list", "types/relative-selector", "types/relative-selector-list", "types/relative-size", "types/repeat-line-color", "types/repeat-line-style", "types/repeat-line-width", "types/repeat-style", "types/repetition", "types/request-url-modifier", "types/reversed-counter-name", "types/rounding-strategy", "types/scope-boundaries", "types/scope-end", "types/scope-start", "types/scroll-button-direction", "types/scroll-state-in-parens", "types/scroll-state-query", "types/scroller", "types/selector-list", "types/self-position", "types/shadow", "types/shape", "types/shape-box", "types/shape-command", "types/side-or-corner", "types/signed-integer", "types/signless-integer", "types/simple-selector", "types/simple-selector-list", "types/single-animation", "types/single-animation-composition", "types/single-animation-direction", "types/single-animation-fill-mode", "types/single-animation-iteration-count", "types/single-animation-play-state", "types/single-animation-timeline", "types/single-transition", "types/single-transition-property", "types/slash-separated-border-radius-syntax", "types/smooth-command", "types/source-size", "types/source-size-list", "types/source-size-value", "types/spacing-trim", "types/spread-shadow", "types/step-easing-function", "types/step-position", "types/style-feature", "types/style-feature-boolean", "types/style-feature-plain", "types/style-in-parens", "types/style-query", "types/style-range", "types/style-range-value", "types/subclass-selector", "types/supports-at-rule-fn", "types/supports-condition", "types/supports-decl", "types/supports-env-fn", "types/supports-feature", "types/supports-font-format-fn", "types/supports-font-tech-fn", "types/supports-import-condition", "types/supports-in-parens", "types/supports-named-feature-fn", "types/supports-selector-fn", "types/svg-paint", "types/symbol", "types/symbolic-glyph", "types/symbols-type", "types/syntax", "types/syntax-combinator", "types/syntax-component", "types/syntax-multiplier", "types/syntax-single-component", "types/syntax-string", "types/syntax-type-name", "types/system-color", "types/system-font-family-name", "types/target", "types/target-contrast", "types/text-edge", "types/time-percentage", "types/track-breadth", "types/track-list", "types/track-repeat", "types/track-size", "types/transform-function", "types/transform-list", "types/transition-behavior-value", "types/try-size", "types/try-tactic", "types/type", "types/type-selector", "types/url", "types/var-args", "types/vertical-line-command", "types/view-transition-type", "types/visual-box", "types/wcag2", "types/wq-name", "types/xyz-params", "types/xyz-space"];
+    const keys = ["declarations/-moz-appearance", "declarations/-moz-background-clip", "declarations/-moz-binding", "declarations/-moz-border-bottom-colors", "declarations/-moz-border-left-colors", "declarations/-moz-border-radius-bottomleft", "declarations/-moz-border-radius-bottomright", "declarations/-moz-border-radius-topleft", "declarations/-moz-border-radius-topright", "declarations/-moz-border-right-colors", "declarations/-moz-border-top-colors", "declarations/-moz-context-properties", "declarations/-moz-control-character-visibility", "declarations/-moz-float-edge", "declarations/-moz-force-broken-image-icon", "declarations/-moz-orient", "declarations/-moz-osx-font-smoothing", "declarations/-moz-outline-radius", "declarations/-moz-outline-radius-bottomleft", "declarations/-moz-outline-radius-bottomright", "declarations/-moz-outline-radius-topleft", "declarations/-moz-outline-radius-topright", "declarations/-moz-padding-start", "declarations/-moz-stack-sizing", "declarations/-moz-text-blink", "declarations/-moz-user-focus", "declarations/-moz-user-input", "declarations/-moz-user-modify", "declarations/-moz-user-select", "declarations/-moz-window-dragging", "declarations/-moz-window-shadow", "declarations/-ms-accelerator", "declarations/-ms-block-progression", "declarations/-ms-content-zoom-chaining", "declarations/-ms-content-zoom-limit", "declarations/-ms-content-zoom-limit-max", "declarations/-ms-content-zoom-limit-min", "declarations/-ms-content-zoom-snap", "declarations/-ms-content-zoom-snap-points", "declarations/-ms-content-zoom-snap-type", "declarations/-ms-content-zooming", "declarations/-ms-filter", "declarations/-ms-flex-align", "declarations/-ms-flex-item-align", "declarations/-ms-flex-line-pack", "declarations/-ms-flex-negative", "declarations/-ms-flex-order", "declarations/-ms-flex-pack", "declarations/-ms-flex-positive", "declarations/-ms-flex-preferred-size", "declarations/-ms-flow-from", "declarations/-ms-flow-into", "declarations/-ms-grid-column-align", "declarations/-ms-grid-columns", "declarations/-ms-grid-row-align", "declarations/-ms-grid-rows", "declarations/-ms-high-contrast-adjust", "declarations/-ms-hyphenate-limit-chars", "declarations/-ms-hyphenate-limit-last", "declarations/-ms-hyphenate-limit-lines", "declarations/-ms-hyphenate-limit-zone", "declarations/-ms-ime-align", "declarations/-ms-interpolation-mode", "declarations/-ms-overflow-style", "declarations/-ms-scroll-chaining", "declarations/-ms-scroll-limit", "declarations/-ms-scroll-limit-x-max", "declarations/-ms-scroll-limit-x-min", "declarations/-ms-scroll-limit-y-max", "declarations/-ms-scroll-limit-y-min", "declarations/-ms-scroll-rails", "declarations/-ms-scroll-snap-points-x", "declarations/-ms-scroll-snap-points-y", "declarations/-ms-scroll-snap-type", "declarations/-ms-scroll-snap-x", "declarations/-ms-scroll-snap-y", "declarations/-ms-scroll-translation", "declarations/-ms-scrollbar-3dlight-color", "declarations/-ms-scrollbar-arrow-color", "declarations/-ms-scrollbar-base-color", "declarations/-ms-scrollbar-darkshadow-color", "declarations/-ms-scrollbar-face-color", "declarations/-ms-scrollbar-highlight-color", "declarations/-ms-scrollbar-shadow-color", "declarations/-ms-scrollbar-track-color", "declarations/-ms-text-autospace", "declarations/-ms-touch-select", "declarations/-ms-user-select", "declarations/-ms-wrap-flow", "declarations/-ms-wrap-margin", "declarations/-ms-wrap-through", "declarations/-webkit-appearance", "declarations/-webkit-background-clip", "declarations/-webkit-border-after", "declarations/-webkit-border-after-color", "declarations/-webkit-border-after-style", "declarations/-webkit-border-after-width", "declarations/-webkit-border-before", "declarations/-webkit-border-before-color", "declarations/-webkit-border-before-style", "declarations/-webkit-border-before-width", "declarations/-webkit-border-end", "declarations/-webkit-border-end-color", "declarations/-webkit-border-end-style", "declarations/-webkit-border-end-width", "declarations/-webkit-border-start", "declarations/-webkit-border-start-color", "declarations/-webkit-border-start-style", "declarations/-webkit-border-start-width", "declarations/-webkit-box-reflect", "declarations/-webkit-column-break-after", "declarations/-webkit-column-break-before", "declarations/-webkit-column-break-inside", "declarations/-webkit-font-smoothing", "declarations/-webkit-line-clamp", "declarations/-webkit-margin-end", "declarations/-webkit-mask", "declarations/-webkit-mask-attachment", "declarations/-webkit-mask-box-image", "declarations/-webkit-mask-clip", "declarations/-webkit-mask-composite", "declarations/-webkit-mask-origin", "declarations/-webkit-mask-position-x", "declarations/-webkit-mask-position-y", "declarations/-webkit-mask-repeat-x", "declarations/-webkit-mask-repeat-y", "declarations/-webkit-overflow-scrolling", "declarations/-webkit-print-color-adjust", "declarations/-webkit-tap-highlight-color", "declarations/-webkit-text-fill-color", "declarations/-webkit-text-security", "declarations/-webkit-text-stroke", "declarations/-webkit-text-stroke-color", "declarations/-webkit-text-stroke-width", "declarations/-webkit-touch-callout", "declarations/-webkit-user-drag", "declarations/-webkit-user-modify", "declarations/-webkit-user-select", "declarations/accent-color", "declarations/align-content", "declarations/align-items", "declarations/align-self", "declarations/align-tracks", "declarations/alignment-baseline", "declarations/all", "declarations/anchor-name", "declarations/anchor-scope", "declarations/animation", "declarations/animation-composition", "declarations/animation-delay", "declarations/animation-delay-end", "declarations/animation-delay-start", "declarations/animation-direction", "declarations/animation-duration", "declarations/animation-fill-mode", "declarations/animation-iteration-count", "declarations/animation-name", "declarations/animation-play-state", "declarations/animation-range", "declarations/animation-range-center", "declarations/animation-range-end", "declarations/animation-range-start", "declarations/animation-timeline", "declarations/animation-timing-function", "declarations/animation-trigger", "declarations/appearance", "declarations/aspect-ratio", "declarations/backdrop-filter", "declarations/backface-visibility", "declarations/background", "declarations/background-attachment", "declarations/background-blend-mode", "declarations/background-clip", "declarations/background-color", "declarations/background-image", "declarations/background-origin", "declarations/background-position", "declarations/background-position-block", "declarations/background-position-inline", "declarations/background-position-x", "declarations/background-position-y", "declarations/background-repeat", "declarations/background-repeat-block", "declarations/background-repeat-inline", "declarations/background-repeat-x", "declarations/background-repeat-y", "declarations/background-size", "declarations/baseline-shift", "declarations/baseline-source", "declarations/behavior", "declarations/block-ellipsis", "declarations/block-size", "declarations/block-step", "declarations/block-step-align", "declarations/block-step-insert", "declarations/block-step-round", "declarations/block-step-size", "declarations/bookmark-label", "declarations/bookmark-level", "declarations/bookmark-state", "declarations/border", "declarations/border-block", "declarations/border-block-clip", "declarations/border-block-color", "declarations/border-block-end", "declarations/border-block-end-clip", "declarations/border-block-end-color", "declarations/border-block-end-radius", "declarations/border-block-end-style", "declarations/border-block-end-width", "declarations/border-block-start", "declarations/border-block-start-clip", "declarations/border-block-start-color", "declarations/border-block-start-radius", "declarations/border-block-start-style", "declarations/border-block-start-width", "declarations/border-block-style", "declarations/border-block-width", "declarations/border-bottom", "declarations/border-bottom-clip", "declarations/border-bottom-color", "declarations/border-bottom-left-radius", "declarations/border-bottom-radius", "declarations/border-bottom-right-radius", "declarations/border-bottom-style", "declarations/border-bottom-width", "declarations/border-boundary", "declarations/border-clip", "declarations/border-collapse", "declarations/border-color", "declarations/border-end-end-radius", "declarations/border-end-start-radius", "declarations/border-image", "declarations/border-image-outset", "declarations/border-image-repeat", "declarations/border-image-slice", "declarations/border-image-source", "declarations/border-image-width", "declarations/border-inline", "declarations/border-inline-clip", "declarations/border-inline-color", "declarations/border-inline-end", "declarations/border-inline-end-clip", "declarations/border-inline-end-color", "declarations/border-inline-end-radius", "declarations/border-inline-end-style", "declarations/border-inline-end-width", "declarations/border-inline-start", "declarations/border-inline-start-clip", "declarations/border-inline-start-color", "declarations/border-inline-start-radius", "declarations/border-inline-start-style", "declarations/border-inline-start-width", "declarations/border-inline-style", "declarations/border-inline-width", "declarations/border-left", "declarations/border-left-clip", "declarations/border-left-color", "declarations/border-left-radius", "declarations/border-left-style", "declarations/border-left-width", "declarations/border-limit", "declarations/border-radius", "declarations/border-right", "declarations/border-right-clip", "declarations/border-right-color", "declarations/border-right-radius", "declarations/border-right-style", "declarations/border-right-width", "declarations/border-shape", "declarations/border-spacing", "declarations/border-start-end-radius", "declarations/border-start-start-radius", "declarations/border-style", "declarations/border-top", "declarations/border-top-clip", "declarations/border-top-color", "declarations/border-top-left-radius", "declarations/border-top-radius", "declarations/border-top-right-radius", "declarations/border-top-style", "declarations/border-top-width", "declarations/border-width", "declarations/bottom", "declarations/box-align", "declarations/box-decoration-break", "declarations/box-direction", "declarations/box-flex", "declarations/box-flex-group", "declarations/box-lines", "declarations/box-ordinal-group", "declarations/box-orient", "declarations/box-pack", "declarations/box-shadow", "declarations/box-shadow-blur", "declarations/box-shadow-color", "declarations/box-shadow-offset", "declarations/box-shadow-position", "declarations/box-shadow-spread", "declarations/box-sizing", "declarations/box-snap", "declarations/break-after", "declarations/break-before", "declarations/break-inside", "declarations/caption-side", "declarations/caret", "declarations/caret-animation", "declarations/caret-color", "declarations/caret-shape", "declarations/clear", "declarations/clip", "declarations/clip-path", "declarations/clip-rule", "declarations/color", "declarations/color-adjust", "declarations/color-interpolation", "declarations/color-interpolation-filters", "declarations/color-scheme", "declarations/column-count", "declarations/column-fill", "declarations/column-gap", "declarations/column-height", "declarations/column-rule", "declarations/column-rule-break", "declarations/column-rule-color", "declarations/column-rule-inset", "declarations/column-rule-inset-cap", "declarations/column-rule-inset-cap-end", "declarations/column-rule-inset-cap-start", "declarations/column-rule-inset-end", "declarations/column-rule-inset-junction", "declarations/column-rule-inset-junction-end", "declarations/column-rule-inset-junction-start", "declarations/column-rule-inset-start", "declarations/column-rule-style", "declarations/column-rule-visibility-items", "declarations/column-rule-width", "declarations/column-span", "declarations/column-width", "declarations/column-wrap", "declarations/columns", "declarations/composes", "declarations/contain", "declarations/contain-intrinsic-block-size", "declarations/contain-intrinsic-height", "declarations/contain-intrinsic-inline-size", "declarations/contain-intrinsic-size", "declarations/contain-intrinsic-width", "declarations/container", "declarations/container-name", "declarations/container-type", "declarations/content", "declarations/content-visibility", "declarations/continue", "declarations/copy-into", "declarations/corner", "declarations/corner-block-end", "declarations/corner-block-end-shape", "declarations/corner-block-start", "declarations/corner-block-start-shape", "declarations/corner-bottom", "declarations/corner-bottom-left", "declarations/corner-bottom-left-shape", "declarations/corner-bottom-right", "declarations/corner-bottom-right-shape", "declarations/corner-bottom-shape", "declarations/corner-end-end", "declarations/corner-end-end-shape", "declarations/corner-end-start", "declarations/corner-end-start-shape", "declarations/corner-inline-end", "declarations/corner-inline-end-shape", "declarations/corner-inline-start", "declarations/corner-inline-start-shape", "declarations/corner-left", "declarations/corner-left-shape", "declarations/corner-right", "declarations/corner-right-shape", "declarations/corner-shape", "declarations/corner-start-end", "declarations/corner-start-end-shape", "declarations/corner-start-start", "declarations/corner-start-start-shape", "declarations/corner-top", "declarations/corner-top-left", "declarations/corner-top-left-shape", "declarations/corner-top-right", "declarations/corner-top-right-shape", "declarations/corner-top-shape", "declarations/counter-increment", "declarations/counter-reset", "declarations/counter-set", "declarations/cue", "declarations/cue-after", "declarations/cue-before", "declarations/cursor", "declarations/cx", "declarations/cy", "declarations/d", "declarations/direction", "declarations/display", "declarations/display-visibility", "declarations/dominant-baseline", "declarations/dynamic-range-limit", "declarations/empty-cells", "declarations/environment", "declarations/environment-intensity", "declarations/environment-map", "declarations/environment-rotate", "declarations/event-trigger", "declarations/event-trigger-name", "declarations/event-trigger-source", "declarations/field-sizing", "declarations/fill", "declarations/fill-break", "declarations/fill-color", "declarations/fill-image", "declarations/fill-opacity", "declarations/fill-origin", "declarations/fill-position", "declarations/fill-repeat", "declarations/fill-rule", "declarations/fill-size", "declarations/filter", "declarations/fit-tolerance", "declarations/flex", "declarations/flex-basis", "declarations/flex-direction", "declarations/flex-flow", "declarations/flex-grow", "declarations/flex-line-count", "declarations/flex-shrink", "declarations/flex-wrap", "declarations/float", "declarations/float-defer", "declarations/float-offset", "declarations/float-reference", "declarations/flood-color", "declarations/flood-opacity", "declarations/flow-from", "declarations/flow-into", "declarations/font", "declarations/font-family", "declarations/font-feature-settings", "declarations/font-kerning", "declarations/font-language-override", "declarations/font-optical-sizing", "declarations/font-palette", "declarations/font-size", "declarations/font-size-adjust", "declarations/font-smooth", "declarations/font-style", "declarations/font-synthesis", "declarations/font-synthesis-position", "declarations/font-synthesis-small-caps", "declarations/font-synthesis-style", "declarations/font-synthesis-weight", "declarations/font-variant", "declarations/font-variant-alternates", "declarations/font-variant-caps", "declarations/font-variant-east-asian", "declarations/font-variant-emoji", "declarations/font-variant-ligatures", "declarations/font-variant-numeric", "declarations/font-variant-position", "declarations/font-variation-settings", "declarations/font-weight", "declarations/font-width", "declarations/footnote-display", "declarations/footnote-policy", "declarations/forced-color-adjust", "declarations/frame-sizing", "declarations/front-limit", "declarations/gap", "declarations/glyph-orientation-horizontal", "declarations/glyph-orientation-vertical", "declarations/grid", "declarations/grid-area", "declarations/grid-auto-columns", "declarations/grid-auto-flow", "declarations/grid-auto-rows", "declarations/grid-column", "declarations/grid-column-end", "declarations/grid-column-start", "declarations/grid-row", "declarations/grid-row-end", "declarations/grid-row-start", "declarations/grid-template", "declarations/grid-template-areas", "declarations/grid-template-columns", "declarations/grid-template-rows", "declarations/hanging-punctuation", "declarations/height", "declarations/hyphenate-character", "declarations/hyphenate-limit-chars", "declarations/hyphenate-limit-last", "declarations/hyphenate-limit-lines", "declarations/hyphenate-limit-zone", "declarations/hyphens", "declarations/image-animation", "declarations/image-orientation", "declarations/image-rendering", "declarations/image-resolution", "declarations/ime-mode", "declarations/initial-letter", "declarations/initial-letter-align", "declarations/initial-letter-wrap", "declarations/inline-size", "declarations/inline-sizing", "declarations/input-security", "declarations/inset", "declarations/inset-back", "declarations/inset-block", "declarations/inset-block-end", "declarations/inset-block-start", "declarations/inset-bottom", "declarations/inset-front", "declarations/inset-inline", "declarations/inset-inline-end", "declarations/inset-inline-start", "declarations/inset-left", "declarations/inset-right", "declarations/inset-top", "declarations/interactivity", "declarations/interest-delay", "declarations/interest-delay-end", "declarations/interest-delay-start", "declarations/interpolate-size", "declarations/isolation", "declarations/justify-content", "declarations/justify-items", "declarations/justify-self", "declarations/justify-tracks", "declarations/kerning", "declarations/left", "declarations/letter-spacing", "declarations/lighting-color", "declarations/line-break", "declarations/line-clamp", "declarations/line-fit-edge", "declarations/line-grid", "declarations/line-height", "declarations/line-height-step", "declarations/line-padding", "declarations/line-snap", "declarations/link-parameters", "declarations/list-style", "declarations/list-style-image", "declarations/list-style-position", "declarations/list-style-type", "declarations/margin", "declarations/margin-block", "declarations/margin-block-end", "declarations/margin-block-start", "declarations/margin-bottom", "declarations/margin-break", "declarations/margin-inline", "declarations/margin-inline-end", "declarations/margin-inline-start", "declarations/margin-left", "declarations/margin-right", "declarations/margin-top", "declarations/margin-trim", "declarations/marker", "declarations/marker-end", "declarations/marker-mid", "declarations/marker-side", "declarations/marker-start", "declarations/mask", "declarations/mask-border", "declarations/mask-border-mode", "declarations/mask-border-outset", "declarations/mask-border-repeat", "declarations/mask-border-slice", "declarations/mask-border-source", "declarations/mask-border-width", "declarations/mask-clip", "declarations/mask-composite", "declarations/mask-image", "declarations/mask-mode", "declarations/mask-origin", "declarations/mask-position", "declarations/mask-repeat", "declarations/mask-size", "declarations/mask-type", "declarations/masonry-auto-flow", "declarations/math-depth", "declarations/math-shift", "declarations/math-style", "declarations/max-block-size", "declarations/max-height", "declarations/max-inline-size", "declarations/max-lines", "declarations/max-size", "declarations/max-width", "declarations/min-block-size", "declarations/min-height", "declarations/min-inline-size", "declarations/min-intrinsic-sizing", "declarations/min-size", "declarations/min-width", "declarations/mix-blend-mode", "declarations/nav-down", "declarations/nav-left", "declarations/nav-right", "declarations/nav-up", "declarations/object-fit", "declarations/object-position", "declarations/object-view-box", "declarations/offset", "declarations/offset-anchor", "declarations/offset-distance", "declarations/offset-path", "declarations/offset-position", "declarations/offset-rotate", "declarations/opacity", "declarations/order", "declarations/orphans", "declarations/outline", "declarations/outline-color", "declarations/outline-offset", "declarations/outline-style", "declarations/outline-width", "declarations/overflow", "declarations/overflow-anchor", "declarations/overflow-block", "declarations/overflow-clip-box", "declarations/overflow-clip-margin", "declarations/overflow-clip-margin-block", "declarations/overflow-clip-margin-block-end", "declarations/overflow-clip-margin-block-start", "declarations/overflow-clip-margin-bottom", "declarations/overflow-clip-margin-inline", "declarations/overflow-clip-margin-inline-end", "declarations/overflow-clip-margin-inline-start", "declarations/overflow-clip-margin-left", "declarations/overflow-clip-margin-right", "declarations/overflow-clip-margin-top", "declarations/overflow-inline", "declarations/overflow-wrap", "declarations/overflow-x", "declarations/overflow-y", "declarations/overlay", "declarations/overscroll-behavior", "declarations/overscroll-behavior-block", "declarations/overscroll-behavior-inline", "declarations/overscroll-behavior-x", "declarations/overscroll-behavior-y", "declarations/overscroll-container-type", "declarations/padding", "declarations/padding-block", "declarations/padding-block-end", "declarations/padding-block-start", "declarations/padding-bottom", "declarations/padding-inline", "declarations/padding-inline-end", "declarations/padding-inline-start", "declarations/padding-left", "declarations/padding-right", "declarations/padding-top", "declarations/page", "declarations/page-break-after", "declarations/page-break-before", "declarations/page-break-inside", "declarations/paint-order", "declarations/path-length", "declarations/pause", "declarations/pause-after", "declarations/pause-before", "declarations/perspective", "declarations/perspective-origin", "declarations/place-content", "declarations/place-items", "declarations/place-self", "declarations/pointer-events", "declarations/pointer-timeline", "declarations/pointer-timeline-axis", "declarations/pointer-timeline-name", "declarations/portal-action", "declarations/portal-stage", "declarations/portal-transform", "declarations/position", "declarations/position-anchor", "declarations/position-area", "declarations/position-context", "declarations/position-try", "declarations/position-try-fallbacks", "declarations/position-try-options", "declarations/position-try-order", "declarations/position-visibility", "declarations/print-color-adjust", "declarations/quotes", "declarations/r", "declarations/reading-flow", "declarations/reading-order", "declarations/region-fragment", "declarations/resize", "declarations/rest", "declarations/rest-after", "declarations/rest-before", "declarations/right", "declarations/rotate", "declarations/row-gap", "declarations/row-rule", "declarations/row-rule-break", "declarations/row-rule-color", "declarations/row-rule-inset", "declarations/row-rule-inset-cap", "declarations/row-rule-inset-cap-end", "declarations/row-rule-inset-cap-start", "declarations/row-rule-inset-end", "declarations/row-rule-inset-junction", "declarations/row-rule-inset-junction-end", "declarations/row-rule-inset-junction-start", "declarations/row-rule-inset-start", "declarations/row-rule-style", "declarations/row-rule-visibility-items", "declarations/row-rule-width", "declarations/ruby-align", "declarations/ruby-merge", "declarations/ruby-overhang", "declarations/ruby-position", "declarations/rule", "declarations/rule-break", "declarations/rule-color", "declarations/rule-inset", "declarations/rule-inset-cap", "declarations/rule-inset-end", "declarations/rule-inset-junction", "declarations/rule-inset-start", "declarations/rule-overlap", "declarations/rule-style", "declarations/rule-visibility-items", "declarations/rule-width", "declarations/rx", "declarations/ry", "declarations/scale", "declarations/scroll-axis-lock", "declarations/scroll-behavior", "declarations/scroll-initial-target", "declarations/scroll-margin", "declarations/scroll-margin-block", "declarations/scroll-margin-block-end", "declarations/scroll-margin-block-start", "declarations/scroll-margin-bottom", "declarations/scroll-margin-inline", "declarations/scroll-margin-inline-end", "declarations/scroll-margin-inline-start", "declarations/scroll-margin-left", "declarations/scroll-margin-right", "declarations/scroll-margin-top", "declarations/scroll-marker-group", "declarations/scroll-padding", "declarations/scroll-padding-block", "declarations/scroll-padding-block-end", "declarations/scroll-padding-block-start", "declarations/scroll-padding-bottom", "declarations/scroll-padding-inline", "declarations/scroll-padding-inline-end", "declarations/scroll-padding-inline-start", "declarations/scroll-padding-left", "declarations/scroll-padding-right", "declarations/scroll-padding-top", "declarations/scroll-snap-align", "declarations/scroll-snap-coordinate", "declarations/scroll-snap-destination", "declarations/scroll-snap-points-x", "declarations/scroll-snap-points-y", "declarations/scroll-snap-stop", "declarations/scroll-snap-type", "declarations/scroll-snap-type-x", "declarations/scroll-snap-type-y", "declarations/scroll-target-group", "declarations/scroll-timeline", "declarations/scroll-timeline-axis", "declarations/scroll-timeline-name", "declarations/scrollbar-color", "declarations/scrollbar-gutter", "declarations/scrollbar-width", "declarations/shape-image-threshold", "declarations/shape-inside", "declarations/shape-margin", "declarations/shape-outside", "declarations/shape-padding", "declarations/shape-rendering", "declarations/size", "declarations/slider-orientation", "declarations/spatial", "declarations/spatial-navigation-action", "declarations/spatial-navigation-contain", "declarations/spatial-navigation-function", "declarations/speak", "declarations/speak-as", "declarations/stop-color", "declarations/stop-opacity", "declarations/string-set", "declarations/stroke", "declarations/stroke-align", "declarations/stroke-alignment", "declarations/stroke-break", "declarations/stroke-color", "declarations/stroke-dash-corner", "declarations/stroke-dash-justify", "declarations/stroke-dashadjust", "declarations/stroke-dasharray", "declarations/stroke-dashcorner", "declarations/stroke-dashoffset", "declarations/stroke-image", "declarations/stroke-linecap", "declarations/stroke-linejoin", "declarations/stroke-miterlimit", "declarations/stroke-opacity", "declarations/stroke-origin", "declarations/stroke-position", "declarations/stroke-repeat", "declarations/stroke-size", "declarations/stroke-width", "declarations/tab-size", "declarations/table-layout", "declarations/text-align", "declarations/text-align-all", "declarations/text-align-last", "declarations/text-anchor", "declarations/text-autospace", "declarations/text-autospace-size", "declarations/text-box", "declarations/text-box-edge", "declarations/text-box-trim", "declarations/text-combine-upright", "declarations/text-decoration", "declarations/text-decoration-color", "declarations/text-decoration-inset", "declarations/text-decoration-line", "declarations/text-decoration-skip", "declarations/text-decoration-skip-box", "declarations/text-decoration-skip-ink", "declarations/text-decoration-skip-self", "declarations/text-decoration-skip-spaces", "declarations/text-decoration-style", "declarations/text-decoration-thickness", "declarations/text-emphasis", "declarations/text-emphasis-color", "declarations/text-emphasis-position", "declarations/text-emphasis-skip", "declarations/text-emphasis-style", "declarations/text-fit", "declarations/text-group-align", "declarations/text-indent", "declarations/text-justify", "declarations/text-orientation", "declarations/text-overflow", "declarations/text-rendering", "declarations/text-shadow", "declarations/text-size-adjust", "declarations/text-spacing", "declarations/text-spacing-trim", "declarations/text-transform", "declarations/text-underline-offset", "declarations/text-underline-position", "declarations/text-wrap", "declarations/text-wrap-mode", "declarations/text-wrap-style", "declarations/timeline-scope", "declarations/timeline-trigger", "declarations/timeline-trigger-activation-range", "declarations/timeline-trigger-activation-range-end", "declarations/timeline-trigger-activation-range-start", "declarations/timeline-trigger-active-range", "declarations/timeline-trigger-active-range-end", "declarations/timeline-trigger-active-range-start", "declarations/timeline-trigger-name", "declarations/timeline-trigger-range", "declarations/timeline-trigger-source", "declarations/top", "declarations/touch-action", "declarations/transform", "declarations/transform-box", "declarations/transform-origin", "declarations/transform-style", "declarations/transition", "declarations/transition-behavior", "declarations/transition-delay", "declarations/transition-duration", "declarations/transition-property", "declarations/transition-timing-function", "declarations/translate", "declarations/trigger-scope", "declarations/unicode-bidi", "declarations/user-select", "declarations/vector-effect", "declarations/vertical-align", "declarations/view-timeline", "declarations/view-timeline-axis", "declarations/view-timeline-inset", "declarations/view-timeline-name", "declarations/view-transition-class", "declarations/view-transition-group", "declarations/view-transition-name", "declarations/view-transition-scope", "declarations/visibility", "declarations/voice-balance", "declarations/voice-duration", "declarations/voice-family", "declarations/voice-pitch", "declarations/voice-range", "declarations/voice-rate", "declarations/voice-stress", "declarations/voice-volume", "declarations/white-space", "declarations/white-space-collapse", "declarations/white-space-trim", "declarations/widows", "declarations/width", "declarations/will-change", "declarations/window-drag", "declarations/word-break", "declarations/word-space-transform", "declarations/word-spacing", "declarations/wrap-after", "declarations/wrap-before", "declarations/wrap-flow", "declarations/wrap-inside", "declarations/wrap-through", "declarations/writing-mode", "declarations/x", "declarations/y", "declarations/z-align-items", "declarations/z-align-self", "declarations/z-index", "declarations/zoom", "syntaxes/-legacy-gradient", "syntaxes/-legacy-linear-gradient", "syntaxes/-legacy-linear-gradient-arguments", "syntaxes/-legacy-radial-gradient", "syntaxes/-legacy-radial-gradient-arguments", "syntaxes/-legacy-radial-gradient-shape", "syntaxes/-legacy-radial-gradient-size", "syntaxes/-legacy-repeating-linear-gradient", "syntaxes/-legacy-repeating-radial-gradient", "syntaxes/-ms-filter-function", "syntaxes/-ms-filter-function-legacy", "syntaxes/-ms-filter-function-list", "syntaxes/-ms-filter-function-progid", "syntaxes/-non-standard-color", "syntaxes/-non-standard-display", "syntaxes/-non-standard-font", "syntaxes/-non-standard-generic-family", "syntaxes/-non-standard-image-rendering", "syntaxes/-non-standard-overflow", "syntaxes/-non-standard-size", "syntaxes/-non-standard-text-align", "syntaxes/-webkit-gradient()", "syntaxes/-webkit-gradient-color-stop", "syntaxes/-webkit-gradient-point", "syntaxes/-webkit-gradient-radius", "syntaxes/-webkit-gradient-type", "syntaxes/-webkit-mask-box-repeat", "syntaxes/abs()", "syntaxes/acos()", "syntaxes/age", "syntaxes/alpha()", "syntaxes/anchor()", "syntaxes/anchor-size()", "syntaxes/animation-action", "syntaxes/asin()", "syntaxes/at-rule()", "syntaxes/atan()", "syntaxes/atan2()", "syntaxes/attr()", "syntaxes/attr-fallback", "syntaxes/blur()", "syntaxes/bottom", "syntaxes/brightness()", "syntaxes/calc()", "syntaxes/calc-interpolate()", "syntaxes/calc-mix()", "syntaxes/calc-size()", "syntaxes/change()", "syntaxes/circle()", "syntaxes/clamp()", "syntaxes/click()", "syntaxes/color()", "syntaxes/color-interpolate()", "syntaxes/color-layers()", "syntaxes/color-mix()", "syntaxes/composes-selector", "syntaxes/composite-style", "syntaxes/conic-gradient()", "syntaxes/content()", "syntaxes/contrast()", "syntaxes/contrast-color()", "syntaxes/control-value()", "syntaxes/cos()", "syntaxes/counter()", "syntaxes/counters()", "syntaxes/cross-fade()", "syntaxes/cubic-bezier()", "syntaxes/cycle()", "syntaxes/dblclick()", "syntaxes/declaration", "syntaxes/declaration-list", "syntaxes/device-cmyk()", "syntaxes/drop-shadow()", "syntaxes/dynamic-range-limit-mix()", "syntaxes/element()", "syntaxes/ellipse()", "syntaxes/env()", "syntaxes/exp()", "syntaxes/fade()", "syntaxes/family-name", "syntaxes/filter()", "syntaxes/first-valid()", "syntaxes/fit-content()", "syntaxes/focusin()", "syntaxes/focusout()", "syntaxes/font-feature-custom-ident", "syntaxes/font-feature-custom-ident-character-variant", "syntaxes/font-feature-custom-ident-list", "syntaxes/font-format()", "syntaxes/font-format-values", "syntaxes/font-src-list", "syntaxes/font-tech()", "syntaxes/font-tech-patch-values", "syntaxes/forgiving-relative-selector-list", "syntaxes/forgiving-selector-list", "syntaxes/freeform-gradient()", "syntaxes/function-name", "syntaxes/gender", "syntaxes/generic-complete", "syntaxes/generic-family", "syntaxes/generic-incomplete", "syntaxes/generic-script-specific", "syntaxes/grayscale()", "syntaxes/hdr-color()", "syntaxes/hsl()", "syntaxes/hsla()", "syntaxes/hue-rotate()", "syntaxes/hwb()", "syntaxes/hypot()", "syntaxes/ictcp()", "syntaxes/id", "syntaxes/ident()", "syntaxes/if()", "syntaxes/image()", "syntaxes/image-set()", "syntaxes/inherit()", "syntaxes/input()", "syntaxes/inset()", "syntaxes/inset-area", "syntaxes/interpolate()", "syntaxes/intrinsic-size-keyword", "syntaxes/invert()", "syntaxes/jzazbz()", "syntaxes/jzczhz()", "syntaxes/keyframe-selectors", "syntaxes/keypress()", "syntaxes/lab()", "syntaxes/language-code", "syntaxes/lch()", "syntaxes/leader()", "syntaxes/left", "syntaxes/level", "syntaxes/light-dark()", "syntaxes/linear()", "syntaxes/linear-gradient()", "syntaxes/log()", "syntaxes/matrix()", "syntaxes/matrix3d()", "syntaxes/max()", "syntaxes/media()", "syntaxes/media-query-list", "syntaxes/mesh-gradient()", "syntaxes/min()", "syntaxes/minmax()", "syntaxes/mod()", "syntaxes/named-feature()", "syntaxes/number-one-or-greater", "syntaxes/number-zero-one", "syntaxes/oklab()", "syntaxes/oklch()", "syntaxes/opacity()", "syntaxes/outline-radius", "syntaxes/paint()", "syntaxes/palette-mix()", "syntaxes/param()", "syntaxes/path()", "syntaxes/perspective()", "syntaxes/pointer()", "syntaxes/pointerdown()", "syntaxes/pointerenter()", "syntaxes/pointerleave()", "syntaxes/pointerup()", "syntaxes/polygon()", "syntaxes/pow()", "syntaxes/progress()", "syntaxes/radial-gradient()", "syntaxes/random()", "syntaxes/random-item()", "syntaxes/ray()", "syntaxes/rect()", "syntaxes/relative-hsl-component", "syntaxes/relative-hwb-component", "syntaxes/relative-lab-component", "syntaxes/relative-lch-component", "syntaxes/relative-rgb-component", "syntaxes/rem()", "syntaxes/repeating-conic-gradient()", "syntaxes/repeating-linear-gradient()", "syntaxes/repeating-radial-gradient()", "syntaxes/rgb()", "syntaxes/rgba()", "syntaxes/right", "syntaxes/rotate()", "syntaxes/rotate3d()", "syntaxes/rotateX()", "syntaxes/rotateY()", "syntaxes/rotateZ()", "syntaxes/round()", "syntaxes/running()", "syntaxes/saturate()", "syntaxes/scale()", "syntaxes/scale3d()", "syntaxes/scaleX()", "syntaxes/scaleY()", "syntaxes/scaleZ()", "syntaxes/scroll()", "syntaxes/scroll-state()", "syntaxes/scroll-state-feature", "syntaxes/scroll-state-feature-boolean", "syntaxes/scroll-state-feature-plain", "syntaxes/scroll-state-feature-scrollable", "syntaxes/scroll-state-feature-scrolled", "syntaxes/scroll-state-feature-snapped", "syntaxes/scroll-state-feature-stuck", "syntaxes/selector()", "syntaxes/sepia()", "syntaxes/shape()", "syntaxes/sibling-count()", "syntaxes/sibling-index()", "syntaxes/sign()", "syntaxes/sin()", "syntaxes/size-feature", "syntaxes/size-keyword", "syntaxes/skew()", "syntaxes/skewX()", "syntaxes/skewY()", "syntaxes/snap-block()", "syntaxes/snap-inline()", "syntaxes/sqrt()", "syntaxes/src()", "syntaxes/steps()", "syntaxes/string()", "syntaxes/stripes()", "syntaxes/style-condition", "syntaxes/style-feature-name", "syntaxes/superellipse()", "syntaxes/supports()", "syntaxes/supports-condition-name", "syntaxes/svg-length", "syntaxes/svg-writing-mode", "syntaxes/symbols()", "syntaxes/tan()", "syntaxes/target-counter()", "syntaxes/target-counters()", "syntaxes/target-name", "syntaxes/target-text()", "syntaxes/timeline-range-center-subject", "syntaxes/timeline-range-name", "syntaxes/top", "syntaxes/transform-interpolate()", "syntaxes/transform-mix()", "syntaxes/translate()", "syntaxes/translate3d()", "syntaxes/translateX()", "syntaxes/translateY()", "syntaxes/translateZ()", "syntaxes/type()", "syntaxes/url()", "syntaxes/url-modifier", "syntaxes/url-pattern()", "syntaxes/url-set", "syntaxes/var()", "syntaxes/view()", "syntaxes/voice-family-name", "syntaxes/whole-value", "syntaxes/x", "syntaxes/xywh()", "syntaxes/y", "types/2d-gradient", "types/a-n-plus-b", "types/absolute-size", "types/alpha-value", "types/alt-text", "types/anchor-name", "types/anchor-side", "types/anchor-size", "types/anchored-in-parens", "types/anchored-query", "types/angle-percentage", "types/angular-color-hint", "types/angular-color-stop", "types/angular-color-stop-list", "types/animateable-feature", "types/arc-command", "types/arc-size", "types/arc-sweep", "types/attachment", "types/attr-args", "types/attr-matcher", "types/attr-modifier", "types/attr-name", "types/attr-type", "types/attr-unit", "types/attribute-selector", "types/auto-line-color-list", "types/auto-line-style-list", "types/auto-line-width-list", "types/auto-repeat", "types/auto-repeat-line-color", "types/auto-repeat-line-style", "types/auto-repeat-line-width", "types/auto-track-list", "types/autospace", "types/axis", "types/base-descriptor", "types/baseline-metric", "types/baseline-position", "types/basic-shape", "types/basic-shape-rect", "types/bg-clip", "types/bg-image", "types/bg-layer", "types/bg-position", "types/bg-size", "types/blend-mode", "types/boolean-expr", "types/border-radius", "types/box-size", "types/calc-keyword", "types/calc-product", "types/calc-size-basis", "types/calc-sum", "types/calc-value", "types/cf-image", "types/class-selector", "types/clip-source", "types/cmyk-component", "types/color", "types/color-base", "types/color-font-tech", "types/color-function", "types/color-interpolation-method", "types/color-space", "types/color-stop", "types/color-stop-angle", "types/color-stop-length", "types/color-stop-list", "types/color-stripe", "types/colorspace-params", "types/combinator", "types/command-end-point", "types/common-lig-values", "types/compat-auto", "types/compat-special", "types/complex-real-selector", "types/complex-real-selector-list", "types/complex-selector", "types/complex-selector-list", "types/complex-selector-unit", "types/composite-mode", "types/compositing-operator", "types/compound-selector", "types/compound-selector-list", "types/conic-gradient-syntax", "types/container-condition", "types/container-name", "types/container-query", "types/container-query-list", "types/content-distribution", "types/content-level", "types/content-list", "types/content-position", "types/content-replacement", "types/contextual-alt-values", "types/control-point", "types/coord-box", "types/coordinate-pair", "types/corner-shape-value", "types/counter", "types/counter-name", "types/counter-style", "types/counter-style-name", "types/cross-origin-modifier", "types/css-type", "types/cubic-bezier-easing-function", "types/cursor-image", "types/cursor-predefined", "types/curve-command", "types/custom-arg", "types/custom-color-space", "types/custom-params", "types/custom-selector", "types/dasharray", "types/dashndashdigit-ident", "types/default-value", "types/deprecated-color", "types/discretionary-lig-values", "types/display-box", "types/display-inside", "types/display-internal", "types/display-legacy", "types/display-listitem", "types/display-outside", "types/easing-function", "types/east-asian-variant-values", "types/east-asian-width-values", "types/env-args", "types/event-function", "types/explicit-track-list", "types/feature-tag-value", "types/filter-function", "types/filter-value-list", "types/final-bg-layer", "types/fixed-breadth", "types/fixed-repeat", "types/fixed-size", "types/font-family-name", "types/font-feature-index", "types/font-feature-value-name", "types/font-features-tech", "types/font-format", "types/font-src", "types/font-tech", "types/font-variant-css2", "types/font-weight-absolute", "types/font-width-css3", "types/form-control-identifier", "types/freeform-color-stop", "types/frequency-percentage", "types/function-parameter", "types/gap-auto-repeat-rule", "types/gap-auto-rule-list", "types/gap-repeat-rule", "types/gap-rule", "types/gap-rule-list", "types/gap-rule-or-repeat", "types/general-enclosed", "types/generic-font-complete", "types/generic-font-family", "types/generic-font-incomplete", "types/generic-font-script-specific", "types/generic-voice", "types/geometry-box", "types/gradient", "types/grid-line", "types/highlight-name-selector", "types/historical-lig-values", "types/horizontal-line-command", "types/hue", "types/hue-interpolation-method", "types/id-selector", "types/ident-arg", "types/ident-args", "types/if-args", "types/if-args-branch", "types/if-branch", "types/if-condition", "types/if-test", "types/image", "types/image-1D", "types/image-set-option", "types/image-src", "types/image-tags", "types/import-conditions", "types/inflexible-breadth", "types/inherit-args", "types/init-descriptor", "types/init-descriptor-name", "types/input-position", "types/inset-value", "types/integer", "types/integrity-modifier", "types/isolation-mode", "types/keyframe-block", "types/keyframe-selector", "types/keyframes-name", "types/layer-name", "types/layout-box", "types/leader-type", "types/legacy-border-radius-syntax", "types/legacy-device-cmyk-syntax", "types/legacy-hsl-syntax", "types/legacy-hsla-syntax", "types/legacy-pseudo-element-selector", "types/legacy-rgb-syntax", "types/legacy-rgba-syntax", "types/length-percentage", "types/light-dark-color", "types/light-dark-image", "types/line-color-list", "types/line-color-or-repeat", "types/line-command", "types/line-name-list", "types/line-names", "types/line-style", "types/line-style-list", "types/line-style-or-repeat", "types/line-width", "types/line-width-list", "types/line-width-or-repeat", "types/linear-color-hint", "types/linear-color-stop", "types/linear-easing-function", "types/linear-gradient-syntax", "types/location-descriptor", "types/location-name", "types/location-rule", "types/marker-ref", "types/mask-layer", "types/mask-reference", "types/mask-source", "types/masking-mode", "types/media-and", "types/media-condition", "types/media-condition-without-or", "types/media-feature", "types/media-import-condition", "types/media-in-parens", "types/media-not", "types/media-or", "types/media-query", "types/media-type", "types/mesh-absolute-position", "types/mesh-point", "types/mesh-relative-control-point", "types/mesh-relative-position", "types/mf-boolean", "types/mf-comparison", "types/mf-eq", "types/mf-gt", "types/mf-lt", "types/mf-name", "types/mf-plain", "types/mf-range", "types/mf-value", "types/modern-device-cmyk-syntax", "types/modern-hsl-syntax", "types/modern-hsla-syntax", "types/modern-rgb-syntax", "types/modern-rgba-syntax", "types/move-command", "types/mq-boolean", "types/n-dimension", "types/name-repeat", "types/named-color", "types/namespace-prefix", "types/navigation-condition", "types/navigation-in-parens", "types/navigation-location", "types/navigation-location-between-test", "types/navigation-location-test", "types/navigation-phase-keyword", "types/navigation-phase-test", "types/navigation-relation", "types/navigation-test", "types/navigation-type-keyword", "types/navigation-type-test", "types/ndash-dimension", "types/ndashdigit-dimension", "types/ndashdigit-ident", "types/ns-prefix", "types/number-optional-number", "types/numeric-figure-values", "types/numeric-fraction-values", "types/numeric-spacing-values", "types/offset-path", "types/opacity-value", "types/opentype-tag", "types/outline-line-style", "types/overflow-position", "types/page-selector", "types/page-selector-list", "types/page-size", "types/paint", "types/paint-box", "types/palette-identifier", "types/param-spec", "types/pattern-descriptor", "types/pointer-axis", "types/pointer-source", "types/points", "types/polar-color-space", "types/position", "types/position-area", "types/position-area-query", "types/position-four", "types/position-one", "types/position-three", "types/position-two", "types/predefined-rgb", "types/predefined-rgb-params", "types/progress-source", "types/pseudo-class-selector", "types/pseudo-compound-selector", "types/pseudo-element-selector", "types/pseudo-page", "types/pt-class-selector", "types/pt-name-and-class-selector", "types/pt-name-selector", "types/query-in-parens", "types/quote", "types/radial-extent", "types/radial-gradient-syntax", "types/radial-shape", "types/radial-size", "types/random-cache-key", "types/random-item-args", "types/random-key", "types/random-ua-ident", "types/ratio", "types/ray-size", "types/rectangular-color-space", "types/referrer-policy-modifier", "types/relative-control-point", "types/relative-real-selector", "types/relative-real-selector-list", "types/relative-selector", "types/relative-selector-list", "types/relative-size", "types/repeat-line-color", "types/repeat-line-style", "types/repeat-line-width", "types/repeat-style", "types/repetition", "types/request-url-modifier", "types/reversed-counter-name", "types/rounding-strategy", "types/scope-boundaries", "types/scope-end", "types/scope-start", "types/scroll-button-direction", "types/scroll-state-in-parens", "types/scroll-state-query", "types/scroller", "types/selector-list", "types/self-position", "types/shadow", "types/shape", "types/shape-box", "types/shape-command", "types/side-or-corner", "types/signed-integer", "types/signless-integer", "types/simple-selector", "types/simple-selector-list", "types/single-animation", "types/single-animation-composition", "types/single-animation-direction", "types/single-animation-fill-mode", "types/single-animation-iteration-count", "types/single-animation-play-state", "types/single-animation-timeline", "types/single-transition", "types/single-transition-property", "types/slash-separated-border-radius-syntax", "types/smooth-command", "types/source-size", "types/source-size-list", "types/source-size-value", "types/spacing-trim", "types/spread-shadow", "types/step-easing-function", "types/step-position", "types/style-feature", "types/style-feature-boolean", "types/style-feature-plain", "types/style-in-parens", "types/style-query", "types/style-range", "types/style-range-value", "types/subclass-selector", "types/supports-at-rule-fn", "types/supports-condition", "types/supports-decl", "types/supports-env-fn", "types/supports-feature", "types/supports-font-format-fn", "types/supports-font-tech-fn", "types/supports-import-condition", "types/supports-in-parens", "types/supports-named-feature-fn", "types/supports-selector-fn", "types/svg-paint", "types/symbol", "types/symbolic-glyph", "types/symbols-type", "types/syntax", "types/syntax-combinator", "types/syntax-component", "types/syntax-multiplier", "types/syntax-single-component", "types/syntax-string", "types/syntax-type-name", "types/system-color", "types/system-font-family-name", "types/target", "types/target-contrast", "types/text-edge", "types/time-percentage", "types/track-breadth", "types/track-list", "types/track-repeat", "types/track-size", "types/transform-function", "types/transform-list", "types/transition-behavior-value", "types/try-size", "types/try-tactic", "types/type", "types/type-selector", "types/url", "types/var-args", "types/vertical-line-command", "types/view-transition-type", "types/visual-box", "types/wcag2", "types/wq-name", "types/xyz-params", "types/xyz-space", "descriptors/@color-profile/components", "descriptors/@color-profile/rendering-intent", "descriptors/@color-profile/src", "descriptors/@container/aspect-ratio", "descriptors/@container/block-size", "descriptors/@container/fallback", "descriptors/@container/height", "descriptors/@container/inline-size", "descriptors/@container/orientation", "descriptors/@container/scrollable", "descriptors/@container/scrolled", "descriptors/@container/snapped", "descriptors/@container/stuck", "descriptors/@container/width", "descriptors/@counter-style/additive-symbols", "descriptors/@counter-style/fallback", "descriptors/@counter-style/negative", "descriptors/@counter-style/pad", "descriptors/@counter-style/prefix", "descriptors/@counter-style/range", "descriptors/@counter-style/speak-as", "descriptors/@counter-style/suffix", "descriptors/@counter-style/symbols", "descriptors/@counter-style/system", "descriptors/@environment-map/format", "descriptors/@environment-map/src", "descriptors/@font-face/ascent-override", "descriptors/@font-face/descent-override", "descriptors/@font-face/font-display", "descriptors/@font-face/font-family", "descriptors/@font-face/font-feature-settings", "descriptors/@font-face/font-language-override", "descriptors/@font-face/font-named-instance", "descriptors/@font-face/font-size", "descriptors/@font-face/font-style", "descriptors/@font-face/font-variation-settings", "descriptors/@font-face/font-weight", "descriptors/@font-face/font-width", "descriptors/@font-face/line-gap-override", "descriptors/@font-face/size-adjust", "descriptors/@font-face/src", "descriptors/@font-face/subscript-position-override", "descriptors/@font-face/subscript-size-override", "descriptors/@font-face/superscript-position-override", "descriptors/@font-face/superscript-size-override", "descriptors/@font-face/unicode-range", "descriptors/@font-feature-values/font-display", "descriptors/@font-features-values/font-display", "descriptors/@font-palette-values/base-palette", "descriptors/@font-palette-values/font-family", "descriptors/@font-palette-values/override-colors", "descriptors/@function/result", "descriptors/@page/bleed", "descriptors/@page/marks", "descriptors/@page/page-margin-safety", "descriptors/@page/page-orientation", "descriptors/@page/size", "descriptors/@position-try/align-self", "descriptors/@position-try/block-size", "descriptors/@position-try/bottom", "descriptors/@position-try/height", "descriptors/@position-try/inline-size", "descriptors/@position-try/inset", "descriptors/@position-try/inset-block", "descriptors/@position-try/inset-block-end", "descriptors/@position-try/inset-block-start", "descriptors/@position-try/inset-inline", "descriptors/@position-try/inset-inline-end", "descriptors/@position-try/inset-inline-start", "descriptors/@position-try/justify-self", "descriptors/@position-try/left", "descriptors/@position-try/margin", "descriptors/@position-try/margin-block", "descriptors/@position-try/margin-block-end", "descriptors/@position-try/margin-block-start", "descriptors/@position-try/margin-bottom", "descriptors/@position-try/margin-inline", "descriptors/@position-try/margin-inline-end", "descriptors/@position-try/margin-inline-start", "descriptors/@position-try/margin-left", "descriptors/@position-try/margin-right", "descriptors/@position-try/margin-top", "descriptors/@position-try/max-block-size", "descriptors/@position-try/max-height", "descriptors/@position-try/max-inline-size", "descriptors/@position-try/max-width", "descriptors/@position-try/min-block-size", "descriptors/@position-try/min-height", "descriptors/@position-try/min-inline-size", "descriptors/@position-try/min-width", "descriptors/@position-try/position-anchor", "descriptors/@position-try/position-area", "descriptors/@position-try/right", "descriptors/@position-try/top", "descriptors/@position-try/width", "descriptors/@property/inherits", "descriptors/@property/initial-value", "descriptors/@property/syntax", "descriptors/@view-transition/navigation", "descriptors/@view-transition/types"];
     /**
      * the matchers of the definitions, by index. a matcher is built the first time it is used
      */
@@ -27344,8 +27437,8 @@
         /* 312 declarations/clip-rule */ () => seq([kws(["nonzero", "evenodd"])], [0]),
         /* 313 declarations/color */ () => seq([leaf("color")], [0]),
         /* 314 declarations/color-adjust */ () => seq([ref(690)], [0]),
-        /* 315 declarations/color-interpolation */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("srgb")], [0]), seq([kw("linearrgb")], [0]), seq([ref(1251)], [0])])], [0]),
-        /* 316 declarations/color-interpolation-filters */ () => seq([kws(["auto", "srgb", "linearrgb"])], [0]),
+        /* 315 declarations/color-interpolation */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("sRGB")], [0]), seq([kw("linearRGB")], [0]), seq([ref(1251)], [0])])], [0]),
+        /* 316 declarations/color-interpolation-filters */ () => seq([kws(["auto", "sRGB", "linearRGB"])], [0]),
         /* 317 declarations/color-scheme */ () => seq([alt([seq([kw("normal")], [0]), seq([unordered([seq([rep(seq([seq([alt([seq([kw("light")], [0]), seq([kw("dark")], [0]), seq([leaf("custom-ident")], [0])])], [0])], [0]), false)], [0]), seq([opt(kw("only"))], [1])], [0, 1], true)], [0])])], [0]),
         /* 318 declarations/column-count */ () => seq([alt([seq([kw("auto")], [0]), seq([rng(leaf("integer"), [1, Infinity, null, true], false)], [0])])], [0]),
         /* 319 declarations/column-fill */ () => seq([kws(["auto", "balance", "balance-all"])], [0]),
@@ -27530,7 +27623,7 @@
         /* 498 declarations/hyphens */ () => seq([kws(["none", "manual", "auto"])], [0]),
         /* 499 declarations/image-animation */ () => seq([kws(["normal", "paused", "stopped", "running"])], [0]),
         /* 500 declarations/image-orientation */ () => seq([alt([seq([kw("from-image")], [0]), seq([kw("none")], [0]), seq([seq([unordered([seq([leaf("angle")], [0]), seq([kw("flip")], [0])], [0, 0], false)], [0])], [0])])], [0]),
-        /* 501 declarations/image-rendering */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("smooth")], [0]), seq([kw("high-quality")], [0]), seq([kw("pixelated")], [0]), seq([kw("crisp-edges")], [0]), seq([kw("optimizespeed")], [0]), seq([kw("optimizequality")], [0]), seq([ref(947)], [0])])], [0]),
+        /* 501 declarations/image-rendering */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("smooth")], [0]), seq([kw("high-quality")], [0]), seq([kw("pixelated")], [0]), seq([kw("crisp-edges")], [0]), seq([kw("optimizeSpeed")], [0]), seq([kw("optimizeQuality")], [0]), seq([ref(947)], [0])])], [0]),
         /* 502 declarations/image-resolution */ () => seq([unordered([seq([seq([unordered([seq([kw("from-image")], [0]), seq([leaf("resolution")], [0])], [0, 0], false)], [0])], [0]), seq([opt(kw("snap"))], [1])], [0, 1], true)], [0]),
         /* 503 declarations/ime-mode */ () => seq([kws(["auto", "normal", "active", "inactive", "disabled"])], [0]),
         /* 504 declarations/initial-letter */ () => seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("number"), [1, Infinity, null, true], false), rng(leaf("integer"), [1, Infinity, null, true], false)], [0, 0]), seq([unordered([seq([rng(leaf("number"), [1, Infinity, null, true], false)], [0]), seq([opt(seq([kws(["drop", "raise"])], [0]))], [1])], [0, 1], true)], [0])])], [0]),
@@ -27703,7 +27796,7 @@
         /* 671 declarations/place-content */ () => seq([ref(139), opt(ref(529))], [0, 1]),
         /* 672 declarations/place-items */ () => seq([alt([seq([ref(140), opt(ref(530))], [0, 1]), seq([ref(140), opt(ref(530)), slash, ref(926)], [0, 0, 0, 0])])], [0]),
         /* 673 declarations/place-self */ () => seq([alt([seq([ref(141), opt(ref(531))], [0, 1]), seq([ref(141), opt(ref(531)), slash, ref(927)], [0, 0, 0, 0])])], [0]),
-        /* 674 declarations/pointer-events */ () => seq([kws(["auto", "bounding-box", "visiblepainted", "visiblefill", "visiblestroke", "visible", "painted", "fill", "stroke", "all", "none"])], [0]),
+        /* 674 declarations/pointer-events */ () => seq([kws(["auto", "bounding-box", "visiblePainted", "visibleFill", "visibleStroke", "visible", "painted", "fill", "stroke", "all", "none"])], [0]),
         /* 675 declarations/pointer-timeline */ () => seq([list(seq([seq([ref(677), opt(ref(676))], [0, 1])], [0]), 0, Infinity, 0)], [0]),
         /* 676 declarations/pointer-timeline-axis */ () => seq([list(seq([seq([kws(["block", "inline", "x", "y"])], [0])], [0]), 0, Infinity, 0)], [0]),
         /* 677 declarations/pointer-timeline-name */ () => seq([list(seq([seq([alt([seq([kw("none")], [0]), seq([leaf("dashed-ident")], [0])])], [0])], [0]), 0, Infinity, 0)], [0]),
@@ -27813,7 +27906,7 @@
         /* 781 declarations/shape-margin */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
         /* 782 declarations/shape-outside */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([ref(1227)], [0]), seq([ref(1548)], [0])], [0, 0], false)], [0])], [0]), seq([ref(1368)], [0])])], [0]),
         /* 783 declarations/shape-padding */ () => seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]),
-        /* 784 declarations/shape-rendering */ () => seq([kws(["auto", "optimizespeed", "crispedges", "geometricprecision"])], [0]),
+        /* 784 declarations/shape-rendering */ () => seq([kws(["auto", "optimizeSpeed", "crispEdges", "geometricPrecision"])], [0]),
         /* 785 declarations/size */ () => seq([ref(912), opt(ref(492))], [0, 1]),
         /* 786 declarations/slider-orientation */ () => seq([kws(["auto", "left-to-right", "right-to-left", "top-to-bottom", "bottom-to-top"])], [0]),
         /* 787 declarations/spatial */ () => seq([kws(["none", "page", "portal"])], [0]),
@@ -27880,7 +27973,7 @@
         /* 848 declarations/text-justify */ () => seq([unordered([seq([seq([kws(["auto", "none", "inter-word", "inter-character", "ruby"])], [0])], [0]), seq([kw("no-compress")], [0])], [0, 0], false)], [0]),
         /* 849 declarations/text-orientation */ () => seq([kws(["mixed", "upright", "sideways"])], [0]),
         /* 850 declarations/text-overflow */ () => seq([occ(seq([seq([alt([seq([kw("clip")], [0]), seq([kw("ellipsis")], [0]), seq([leaf("string")], [0]), seq([kw("fade")], [0]), seq([fndef("fade", ref(1008))], [0])])], [0])], [0]), 1, 2)], [0]),
-        /* 851 declarations/text-rendering */ () => seq([kws(["auto", "optimizespeed", "optimizelegibility", "geometricprecision"])], [0]),
+        /* 851 declarations/text-rendering */ () => seq([kws(["auto", "optimizeSpeed", "optimizeLegibility", "geometricPrecision"])], [0]),
         /* 852 declarations/text-shadow */ () => seq([alt([seq([kw("none")], [0]), seq([list(seq([ref(1546)], [0]), 0, Infinity, 0)], [0])])], [0]),
         /* 853 declarations/text-size-adjust */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("none")], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0]),
         /* 854 declarations/text-spacing */ () => seq([alt([seq([kw("none")], [0]), seq([kw("auto")], [0]), seq([unordered([seq([ref(1569)], [0]), seq([ref(1222)], [0])], [0, 0], false)], [0])])], [0]),
@@ -27972,10 +28065,10 @@
         /* 940 syntaxes/-ms-filter-function-legacy */ () => seq([alt([seq([leaf("ident-token")], [0]), seq([leaf("function-token"), opt(leaf("any-value")), closeParens], [0, 0, 0])])], [0]),
         /* 941 syntaxes/-ms-filter-function-list */ () => seq([rep(seq([ref(939)], [0]), false)], [0]),
         /* 942 syntaxes/-ms-filter-function-progid */ () => seq([str("progid:"), opt(rep(seq([seq([leaf("ident-token"), str(".")], [0, 0])], [0]), true)), seq([alt([seq([leaf("ident-token")], [0]), seq([leaf("function-token"), opt(leaf("any-value")), closeParens], [0, 0, 0])])], [0])], [0, 0, 0]),
-        /* 943 syntaxes/-non-standard-color */ () => seq([kws(["-moz-buttondefault", "-moz-buttonhoverface", "-moz-buttonhovertext", "-moz-cellhighlight", "-moz-cellhighlighttext", "-moz-combobox", "-moz-comboboxtext", "-moz-dialog", "-moz-dialogtext", "-moz-dragtargetzone", "-moz-eventreerow", "-moz-field", "-moz-fieldtext", "-moz-html-cellhighlight", "-moz-html-cellhighlighttext", "-moz-mac-accentdarkestshadow", "-moz-mac-accentdarkshadow", "-moz-mac-accentface", "-moz-mac-accentlightesthighlight", "-moz-mac-accentlightshadow", "-moz-mac-accentregularhighlight", "-moz-mac-accentregularshadow", "-moz-mac-chrome-active", "-moz-mac-chrome-inactive", "-moz-mac-focusring", "-moz-mac-menuselect", "-moz-mac-menushadow", "-moz-mac-menutextselect", "-moz-menuhover", "-moz-menuhovertext", "-moz-menubartext", "-moz-menubarhovertext", "-moz-nativehyperlinktext", "-moz-oddtreerow", "-moz-win-communicationstext", "-moz-win-mediatext", "-moz-activehyperlinktext", "-moz-default-background-color", "-moz-default-color", "-moz-hyperlinktext", "-moz-visitedhyperlinktext", "-webkit-activelink", "-webkit-focus-ring-color", "-webkit-link", "-webkit-text"])], [0]),
+        /* 943 syntaxes/-non-standard-color */ () => seq([kws(["-moz-ButtonDefault", "-moz-ButtonHoverFace", "-moz-ButtonHoverText", "-moz-CellHighlight", "-moz-CellHighlightText", "-moz-Combobox", "-moz-ComboboxText", "-moz-Dialog", "-moz-DialogText", "-moz-dragtargetzone", "-moz-EvenTreeRow", "-moz-Field", "-moz-FieldText", "-moz-html-CellHighlight", "-moz-html-CellHighlightText", "-moz-mac-accentdarkestshadow", "-moz-mac-accentdarkshadow", "-moz-mac-accentface", "-moz-mac-accentlightesthighlight", "-moz-mac-accentlightshadow", "-moz-mac-accentregularhighlight", "-moz-mac-accentregularshadow", "-moz-mac-chrome-active", "-moz-mac-chrome-inactive", "-moz-mac-focusring", "-moz-mac-menuselect", "-moz-mac-menushadow", "-moz-mac-menutextselect", "-moz-MenuHover", "-moz-MenuHoverText", "-moz-MenuBarText", "-moz-MenuBarHoverText", "-moz-nativehyperlinktext", "-moz-OddTreeRow", "-moz-win-communicationstext", "-moz-win-mediatext", "-moz-activehyperlinktext", "-moz-default-background-color", "-moz-default-color", "-moz-hyperlinktext", "-moz-visitedhyperlinktext", "-webkit-activelink", "-webkit-focus-ring-color", "-webkit-link", "-webkit-text"])], [0]),
         /* 944 syntaxes/-non-standard-display */ () => seq([kws(["-ms-inline-flexbox", "-ms-grid", "-ms-inline-grid", "-webkit-flex", "-webkit-inline-flex", "-webkit-box", "-webkit-inline-box", "-moz-inline-stack", "-moz-box", "-moz-inline-box", "-ms-flexbox"])], [0]),
         /* 945 syntaxes/-non-standard-font */ () => seq([kws(["-apple-system-body", "-apple-system-headline", "-apple-system-subheadline", "-apple-system-caption1", "-apple-system-caption2", "-apple-system-footnote", "-apple-system-short-body", "-apple-system-short-headline", "-apple-system-short-subheadline", "-apple-system-short-caption1", "-apple-system-short-footnote", "-apple-system-tall-body"])], [0]),
-        /* 946 syntaxes/-non-standard-generic-family */ () => seq([kws(["-apple-system", "blinkmacsystemfont"])], [0]),
+        /* 946 syntaxes/-non-standard-generic-family */ () => seq([kws(["-apple-system", "BlinkMacSystemFont"])], [0]),
         /* 947 syntaxes/-non-standard-image-rendering */ () => seq([kws(["optimize-contrast", "-moz-crisp-edges", "-o-crisp-edges", "-webkit-optimize-contrast"])], [0]),
         /* 948 syntaxes/-non-standard-overflow */ () => seq([kws(["overlay", "-moz-scrollbars-none", "-moz-scrollbars-horizontal", "-moz-scrollbars-vertical", "-moz-hidden-unscrollable"])], [0]),
         /* 949 syntaxes/-non-standard-size */ () => seq([kws(["intrinsic", "min-intrinsic", "-webkit-fill-available", "-webkit-fit-content", "-webkit-min-content", "-webkit-max-content", "-moz-available", "-moz-fit-content", "-moz-min-content", "-moz-max-content"])], [0]),
@@ -28267,7 +28360,7 @@
         /* 1235 types/boolean-expr */ () => interpreted,
         /* 1236 types/border-radius */ () => seq([alt([seq([ref(1564)], [0]), seq([ref(1389)], [0])])], [0]),
         /* 1237 types/box-size */ () => seq([alt([seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]), seq([kw("stretch")], [0]), seq([kw("contain")], [0]), seq([kw("min-content")], [0]), seq([kw("max-content")], [0]), seq([kw("fit-content")], [0]), seq([fn("stretch", seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]))], [0]), seq([fn("fit-content", seq([rng(leaf("length-percentage"), [0, Infinity, null, true], false)], [0]))], [0]), seq([fndef("calc-size", ref(976))], [0])])], [0]),
-        /* 1238 types/calc-keyword */ () => seq([kws(["e", "pi", "infinity", "-infinity", "nan"])], [0]),
+        /* 1238 types/calc-keyword */ () => seq([kws(["e", "pi", "infinity", "-infinity", "NaN"])], [0]),
         /* 1239 types/calc-product */ () => seq([ref(1242), opt(rep(seq([seq([seq([alt([seq([str("*")], [0]), seq([slash], [0])])], [0]), ref(1242)], [0, 0])], [0]), true))], [0, 1]),
         /* 1240 types/calc-size-basis */ () => seq([seq([alt([seq([ref(1142)], [0]), seq([leaf("calc-sum")], [0]), seq([fndef("calc-size", ref(976))], [0]), seq([kw("any")], [0])])], [0])], [0]),
         /* 1241 types/calc-sum */ () => seq([leaf("calc-product"), opt(rep(seq([seq([seq([alt([seq([str("+")], [0]), seq([str("-")], [0])])], [0]), leaf("calc-product")], [0, 0])], [0]), true))], [0, 1]),
@@ -28276,7 +28369,7 @@
         /* 1244 types/class-selector */ () => seq([str("."), leaf("ident-token"), opt(str("*"))], [0, 0, 1]),
         /* 1245 types/clip-source */ () => seq([leaf("url")], [0]),
         /* 1246 types/cmyk-component */ () => seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0]),
-        /* 1247 types/color */ () => seq([alt([seq([ref(1248)], [0]), seq([kw("currentcolor")], [0]), seq([ref(1603)], [0]), seq([fndef("contrast-color", ref(990))], [0]), seq([fndef("device-cmyk", ref(1001))], [0]), seq([ref(1397)], [0])])], [0]),
+        /* 1247 types/color */ () => seq([alt([seq([ref(1248)], [0]), seq([kw("currentColor")], [0]), seq([ref(1603)], [0]), seq([fndef("contrast-color", ref(990))], [0]), seq([fndef("device-cmyk", ref(1001))], [0]), seq([ref(1397)], [0])])], [0]),
         /* 1248 types/color-base */ () => interpreted,
         /* 1249 types/color-font-tech */ () => seq([kws(["color-colrv0", "color-colrv1", "color-svg", "color-sbix", "color-cbdt"])], [0]),
         /* 1250 types/color-function */ () => seq([alt([seq([fndef("rgb", ref(1109))], [0]), seq([fndef("rgba", ref(1110))], [0]), seq([fndef("hsl", ref(1034))], [0]), seq([fndef("hsla", ref(1035))], [0]), seq([fndef("hwb", ref(1037))], [0]), seq([fndef("lab", ref(1056))], [0]), seq([fndef("lch", ref(1058))], [0]), seq([fndef("oklab", ref(1078))], [0]), seq([fndef("oklch", ref(1079))], [0]), seq([fndef("ictcp", ref(1039))], [0]), seq([fndef("jzazbz", ref(1052))], [0]), seq([fndef("jzczhz", ref(1053))], [0]), seq([fndef("alpha", ref(960))], [0]), seq([fndef("color", ref(981))], [0]), seq([fndef("hdr-color", ref(1033))], [0])])], [0]),
@@ -28334,7 +28427,7 @@
         /* 1302 types/dasharray */ () => seq([list(seq([seq([rep(seq([seq([alt([seq([leaf("length-percentage")], [0]), seq([leaf("number")], [0])])], [0])], [0]), false)], [0])], [0]), 0, Infinity, 0)], [0]),
         /* 1303 types/dashndashdigit-ident */ () => seq([leaf("ident-token")], [0]),
         /* 1304 types/default-value */ () => seq([opt(leaf("declaration-value"))], [1]),
-        /* 1305 types/deprecated-color */ () => seq([kws(["activeborder", "activecaption", "appworkspace", "background", "buttonhighlight", "buttonshadow", "captiontext", "inactiveborder", "inactivecaption", "inactivecaptiontext", "infobackground", "infotext", "menu", "menutext", "scrollbar", "threeddarkshadow", "threedface", "threedhighlight", "threedlightshadow", "threedshadow", "window", "windowframe", "windowtext"])], [0]),
+        /* 1305 types/deprecated-color */ () => seq([kws(["ActiveBorder", "ActiveCaption", "AppWorkspace", "Background", "ButtonHighlight", "ButtonShadow", "CaptionText", "InactiveBorder", "InactiveCaption", "InactiveCaptionText", "InfoBackground", "InfoText", "Menu", "MenuText", "Scrollbar", "ThreeDDarkShadow", "ThreeDFace", "ThreeDHighlight", "ThreeDLightShadow", "ThreeDShadow", "Window", "WindowFrame", "WindowText"])], [0]),
         /* 1306 types/discretionary-lig-values */ () => seq([seq([kws(["discretionary-ligatures", "no-discretionary-ligatures"])], [0])], [0]),
         /* 1307 types/display-box */ () => seq([kws(["contents", "none"])], [0]),
         /* 1308 types/display-inside */ () => seq([kws(["flow", "flow-root", "table", "flex", "grid", "ruby"])], [0]),
@@ -28511,7 +28604,7 @@
         /* 1479 types/overflow-position */ () => seq([kws(["unsafe", "safe"])], [0]),
         /* 1480 types/page-selector */ () => seq([seq([opt(leaf("ident-token")), opt(rep(seq([ref(1505)], [0]), true))], [1, 1])], [0]),
         /* 1481 types/page-selector-list */ () => seq([list(seq([ref(1480)], [0]), 0, Infinity, 0)], [0]),
-        /* 1482 types/page-size */ () => seq([kws(["a5", "a4", "a3", "b5", "b4", "jis-b5", "jis-b4", "letter", "legal", "ledger"])], [0]),
+        /* 1482 types/page-size */ () => seq([kws(["A5", "A4", "A3", "B5", "B4", "JIS-B5", "JIS-B4", "letter", "legal", "ledger"])], [0]),
         /* 1483 types/paint */ () => seq([alt([seq([kw("none")], [0]), seq([leaf("color")], [0]), seq([leaf("url"), opt(seq([alt([seq([kw("none")], [0]), seq([leaf("color")], [0])])], [0]))], [0, 1]), seq([kw("context-fill")], [0]), seq([kw("context-stroke")], [0])])], [0]),
         /* 1484 types/paint-box */ () => seq([alt([seq([ref(1624)], [0]), seq([kw("fill-box")], [0]), seq([kw("stroke-box")], [0])])], [0]),
         /* 1485 types/palette-identifier */ () => seq([leaf("dashed-ident")], [0]),
@@ -28632,7 +28725,7 @@
         /* 1600 types/syntax-single-component */ () => seq([alt([seq([str("<"), ref(1602), str(">")], [0, 0, 0]), seq([leaf("ident")], [0])])], [0]),
         /* 1601 types/syntax-string */ () => seq([leaf("string")], [0]),
         /* 1602 types/syntax-type-name */ () => seq([kws(["angle", "color", "custom-ident", "image", "integer", "length", "length-percentage", "number", "percentage", "resolution", "string", "time", "url", "transform-function"])], [0]),
-        /* 1603 types/system-color */ () => seq([alt([seq([kw("accentcolor")], [0]), seq([kw("accentcolortext")], [0]), seq([kw("activetext")], [0]), seq([kw("buttonborder")], [0]), seq([kw("buttonface")], [0]), seq([kw("buttontext")], [0]), seq([kw("canvas")], [0]), seq([kw("canvastext")], [0]), seq([kw("field")], [0]), seq([kw("fieldtext")], [0]), seq([kw("graytext")], [0]), seq([kw("highlight")], [0]), seq([kw("highlighttext")], [0]), seq([kw("linktext")], [0]), seq([kw("mark")], [0]), seq([kw("marktext")], [0]), seq([kw("selecteditem")], [0]), seq([kw("selecteditemtext")], [0]), seq([kw("visitedtext")], [0]), seq([ref(1305)], [0])])], [0]),
+        /* 1603 types/system-color */ () => seq([alt([seq([kw("AccentColor")], [0]), seq([kw("AccentColorText")], [0]), seq([kw("ActiveText")], [0]), seq([kw("ButtonBorder")], [0]), seq([kw("ButtonFace")], [0]), seq([kw("ButtonText")], [0]), seq([kw("Canvas")], [0]), seq([kw("CanvasText")], [0]), seq([kw("Field")], [0]), seq([kw("FieldText")], [0]), seq([kw("GrayText")], [0]), seq([kw("Highlight")], [0]), seq([kw("HighlightText")], [0]), seq([kw("LinkText")], [0]), seq([kw("Mark")], [0]), seq([kw("MarkText")], [0]), seq([kw("SelectedItem")], [0]), seq([kw("SelectedItemText")], [0]), seq([kw("VisitedText")], [0]), seq([ref(1305)], [0])])], [0]),
         /* 1604 types/system-font-family-name */ () => seq([kws(["caption", "icon", "menu", "message-box", "small-caption", "status-bar"])], [0]),
         /* 1605 types/target */ () => seq([alt([seq([fndef("target-counter", ref(1162))], [0]), seq([fndef("target-counters", ref(1163))], [0]), seq([fndef("target-text", ref(1165))], [0])])], [0]),
         /* 1606 types/target-contrast */ () => seq([ref(1625)], [0]),
@@ -28658,6 +28751,106 @@
         /* 1626 types/wq-name */ () => seq([opt(ref(1470)), leaf("ident-token")], [0, 0]),
         /* 1627 types/xyz-params */ () => seq([ref(1628), occ(seq([seq([alt([seq([leaf("number")], [0]), seq([leaf("percentage")], [0]), seq([kw("none")], [0])])], [0])], [0]), 3, 3)], [0, 0]),
         /* 1628 types/xyz-space */ () => seq([kws(["xyz", "xyz-d50", "xyz-d65"])], [0]),
+        /* 1629 descriptors/@color-profile/components */ () => seq([list(seq([leaf("ident")], [0]), 0, Infinity, 0)], [0]),
+        /* 1630 descriptors/@color-profile/rendering-intent */ () => seq([kws(["relative-colorimetric", "absolute-colorimetric", "perceptual", "saturation"])], [0]),
+        /* 1631 descriptors/@color-profile/src */ () => seq([leaf("url")], [0]),
+        /* 1632 descriptors/@container/aspect-ratio */ () => seq([ref(1519)], [0]),
+        /* 1633 descriptors/@container/block-size */ () => seq([leaf("length")], [0]),
+        /* 1634 descriptors/@container/fallback */ () => seq([alt([seq([kw("none")], [0]), seq([seq([alt([seq([seq([unordered([seq([leaf("dashed-ident")], [0]), seq([ref(1617)], [0])], [0, 0], false)], [0])], [0]), seq([ref(1494)], [0])])], [0])], [0])])], [0]),
+        /* 1635 descriptors/@container/height */ () => seq([leaf("length")], [0]),
+        /* 1636 descriptors/@container/inline-size */ () => seq([leaf("length")], [0]),
+        /* 1637 descriptors/@container/orientation */ () => seq([kws(["portrait", "landscape"])], [0]),
+        /* 1638 descriptors/@container/scrollable */ () => seq([kws(["none", "top", "right", "bottom", "left", "block-start", "inline-start", "block-end", "inline-end", "x", "y", "block", "inline"])], [0]),
+        /* 1639 descriptors/@container/scrolled */ () => seq([kws(["none", "top", "right", "bottom", "left", "block-start", "inline-start", "block-end", "inline-end", "x", "y", "block", "inline"])], [0]),
+        /* 1640 descriptors/@container/snapped */ () => seq([kws(["none", "x", "y", "block", "inline", "both"])], [0]),
+        /* 1641 descriptors/@container/stuck */ () => seq([kws(["none", "top", "right", "bottom", "left", "block-start", "inline-start", "block-end", "inline-end"])], [0]),
+        /* 1642 descriptors/@container/width */ () => seq([leaf("length")], [0]),
+        /* 1643 descriptors/@counter-style/additive-symbols */ () => seq([list(seq([seq([unordered([seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0]), seq([ref(1593)], [0])], [0, 0], true)], [0])], [0]), 0, Infinity, 0)], [0]),
+        /* 1644 descriptors/@counter-style/fallback */ () => seq([leaf("counter-style-name")], [0]),
+        /* 1645 descriptors/@counter-style/negative */ () => seq([ref(1593), opt(ref(1593))], [0, 1]),
+        /* 1646 descriptors/@counter-style/pad */ () => seq([unordered([seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0]), seq([ref(1593)], [0])], [0, 0], true)], [0]),
+        /* 1647 descriptors/@counter-style/prefix */ () => seq([ref(1593)], [0]),
+        /* 1648 descriptors/@counter-style/range */ () => seq([alt([seq([list(seq([seq([occ(seq([seq([alt([seq([leaf("integer")], [0]), seq([kw("infinite")], [0])])], [0])], [0]), 2, 2)], [0])], [0]), 0, Infinity, 0)], [0]), seq([kw("auto")], [0])])], [0]),
+        /* 1649 descriptors/@counter-style/speak-as */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("bullets")], [0]), seq([kw("numbers")], [0]), seq([kw("words")], [0]), seq([kw("spell-out")], [0]), seq([leaf("counter-style-name")], [0])])], [0]),
+        /* 1650 descriptors/@counter-style/suffix */ () => seq([ref(1593)], [0]),
+        /* 1651 descriptors/@counter-style/symbols */ () => seq([rep(seq([ref(1593)], [0]), false)], [0]),
+        /* 1652 descriptors/@counter-style/system */ () => seq([alt([seq([kw("cyclic")], [0]), seq([kw("numeric")], [0]), seq([kw("alphabetic")], [0]), seq([kw("symbolic")], [0]), seq([kw("additive")], [0]), seq([seq([kw("fixed"), opt(leaf("integer"))], [0, 1])], [0]), seq([seq([kw("extends"), leaf("counter-style-name")], [0, 0])], [0])])], [0]),
+        /* 1653 descriptors/@environment-map/format */ () => seq([kws(["equirectangular", "cube"])], [0]),
+        /* 1654 descriptors/@environment-map/src */ () => seq([occ(seq([ref(1368)], [0]), 1, 6)], [0]),
+        /* 1655 descriptors/@font-face/ascent-override */ () => seq([occ(seq([seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 1656 descriptors/@font-face/descent-override */ () => seq([occ(seq([seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 1657 descriptors/@font-face/font-display */ () => seq([kws(["auto", "block", "swap", "fallback", "optional"])], [0]),
+        /* 1658 descriptors/@font-face/font-family */ () => seq([ref(1326)], [0]),
+        /* 1659 descriptors/@font-face/font-feature-settings */ () => seq([alt([seq([kw("normal")], [0]), seq([list(seq([ref(1319)], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 1660 descriptors/@font-face/font-language-override */ () => seq([alt([seq([kw("normal")], [0]), seq([leaf("string")], [0])])], [0]),
+        /* 1661 descriptors/@font-face/font-named-instance */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("string")], [0])])], [0]),
+        /* 1662 descriptors/@font-face/font-size */ () => seq([alt([seq([kw("auto")], [0]), seq([occ(seq([seq([leaf("number")], [0])], [0]), 1, 2)], [0])])], [0]),
+        /* 1663 descriptors/@font-face/font-style */ () => seq([alt([seq([kw("auto")], [0]), seq([kw("normal")], [0]), seq([kw("italic")], [0]), seq([kw("left")], [0]), seq([kw("right")], [0]), seq([kw("oblique"), opt(seq([occ(seq([rng(leaf("angle"), [-90, 90, "Angle", true], false)], [0]), 1, 2)], [0]))], [0, 1])])], [0]),
+        /* 1664 descriptors/@font-face/font-variation-settings */ () => seq([alt([seq([kw("normal")], [0]), seq([list(seq([seq([leaf("string"), leaf("number")], [0, 0])], [0]), 0, Infinity, 0)], [0])])], [0]),
+        /* 1665 descriptors/@font-face/font-weight */ () => seq([alt([seq([kw("auto")], [0]), seq([occ(seq([ref(1334)], [0]), 1, 2)], [0])])], [0]),
+        /* 1666 descriptors/@font-face/font-width */ () => seq([alt([seq([kw("auto")], [0]), seq([occ(seq([ref(467)], [0]), 1, 2)], [0])])], [0]),
+        /* 1667 descriptors/@font-face/line-gap-override */ () => seq([occ(seq([seq([alt([seq([kw("normal")], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 1668 descriptors/@font-face/size-adjust */ () => seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0]),
+        /* 1669 descriptors/@font-face/src */ () => seq([ref(1020)], [0]),
+        /* 1670 descriptors/@font-face/subscript-position-override */ () => seq([occ(seq([seq([alt([seq([kw("normal")], [0]), seq([kw("from-font")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 1671 descriptors/@font-face/subscript-size-override */ () => seq([occ(seq([seq([alt([seq([kw("normal")], [0]), seq([kw("from-font")], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 1672 descriptors/@font-face/superscript-position-override */ () => seq([occ(seq([seq([alt([seq([kw("normal")], [0]), seq([kw("from-font")], [0]), seq([leaf("percentage")], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 1673 descriptors/@font-face/superscript-size-override */ () => seq([occ(seq([seq([alt([seq([kw("normal")], [0]), seq([kw("from-font")], [0]), seq([rng(leaf("percentage"), [0, Infinity, null, true], false)], [0])])], [0])], [0]), 1, 2)], [0]),
+        /* 1674 descriptors/@font-face/unicode-range */ () => seq([list(seq([leaf("unicode-range-token")], [0]), 0, Infinity, 0)], [0]),
+        /* 1675 descriptors/@font-feature-values/font-display */ () => seq([kws(["auto", "block", "swap", "fallback", "optional"])], [0]),
+        /* 1676 descriptors/@font-features-values/font-display */ () => seq([kws(["auto", "block", "swap", "fallback", "optional"])], [0]),
+        /* 1677 descriptors/@font-palette-values/base-palette */ () => seq([alt([seq([kw("light")], [0]), seq([kw("dark")], [0]), seq([rng(leaf("integer"), [0, Infinity, null, true], false)], [0])])], [0]),
+        /* 1678 descriptors/@font-palette-values/font-family */ () => seq([list(seq([ref(1326)], [0]), 0, Infinity, 0)], [0]),
+        /* 1679 descriptors/@font-palette-values/override-colors */ () => seq([list(seq([seq([rng(leaf("integer"), [0, Infinity, null, true], false), leaf("color")], [0, 0])], [0]), 0, Infinity, 0)], [0]),
+        /* 1680 descriptors/@function/result */ () => seq([opt(leaf("declaration-value"))], [1]),
+        /* 1681 descriptors/@page/bleed */ () => seq([alt([seq([kw("auto")], [0]), seq([leaf("length")], [0])])], [0]),
+        /* 1682 descriptors/@page/marks */ () => seq([alt([seq([kw("none")], [0]), seq([seq([unordered([seq([kw("crop")], [0]), seq([kw("cross")], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 1683 descriptors/@page/page-margin-safety */ () => seq([kws(["none", "clamp", "add"])], [0]),
+        /* 1684 descriptors/@page/page-orientation */ () => seq([kws(["upright", "rotate-left", "rotate-right"])], [0]),
+        /* 1685 descriptors/@page/size */ () => seq([alt([seq([occ(seq([rng(leaf("length"), [0, Infinity, null, true], false)], [0]), 1, 2)], [0]), seq([kw("auto")], [0]), seq([seq([unordered([seq([ref(1482)], [0]), seq([seq([kws(["portrait", "landscape"])], [0])], [0])], [0, 0], false)], [0])], [0])])], [0]),
+        /* 1686 descriptors/@position-try/align-self */ () => seq([alt([seq([ref(141)], [0]), seq([kw("anchor-center")], [0])])], [0]),
+        /* 1687 descriptors/@position-try/block-size */ () => seq([ref(191)], [0]),
+        /* 1688 descriptors/@position-try/bottom */ () => seq([ref(283)], [0]),
+        /* 1689 descriptors/@position-try/height */ () => seq([ref(492)], [0]),
+        /* 1690 descriptors/@position-try/inline-size */ () => seq([ref(507)], [0]),
+        /* 1691 descriptors/@position-try/inset */ () => seq([ref(510)], [0]),
+        /* 1692 descriptors/@position-try/inset-block */ () => seq([ref(512)], [0]),
+        /* 1693 descriptors/@position-try/inset-block-end */ () => seq([ref(513)], [0]),
+        /* 1694 descriptors/@position-try/inset-block-start */ () => seq([ref(514)], [0]),
+        /* 1695 descriptors/@position-try/inset-inline */ () => seq([ref(517)], [0]),
+        /* 1696 descriptors/@position-try/inset-inline-end */ () => seq([ref(518)], [0]),
+        /* 1697 descriptors/@position-try/inset-inline-start */ () => seq([ref(519)], [0]),
+        /* 1698 descriptors/@position-try/justify-self */ () => seq([alt([seq([ref(531)], [0]), seq([kw("anchor-center")], [0])])], [0]),
+        /* 1699 descriptors/@position-try/left */ () => seq([ref(534)], [0]),
+        /* 1700 descriptors/@position-try/margin */ () => seq([ref(550)], [0]),
+        /* 1701 descriptors/@position-try/margin-block */ () => seq([ref(551)], [0]),
+        /* 1702 descriptors/@position-try/margin-block-end */ () => seq([ref(552)], [0]),
+        /* 1703 descriptors/@position-try/margin-block-start */ () => seq([ref(553)], [0]),
+        /* 1704 descriptors/@position-try/margin-bottom */ () => seq([ref(554)], [0]),
+        /* 1705 descriptors/@position-try/margin-inline */ () => seq([ref(556)], [0]),
+        /* 1706 descriptors/@position-try/margin-inline-end */ () => seq([ref(557)], [0]),
+        /* 1707 descriptors/@position-try/margin-inline-start */ () => seq([ref(558)], [0]),
+        /* 1708 descriptors/@position-try/margin-left */ () => seq([ref(559)], [0]),
+        /* 1709 descriptors/@position-try/margin-right */ () => seq([ref(560)], [0]),
+        /* 1710 descriptors/@position-try/margin-top */ () => seq([ref(561)], [0]),
+        /* 1711 descriptors/@position-try/max-block-size */ () => seq([ref(589)], [0]),
+        /* 1712 descriptors/@position-try/max-height */ () => seq([ref(590)], [0]),
+        /* 1713 descriptors/@position-try/max-inline-size */ () => seq([ref(591)], [0]),
+        /* 1714 descriptors/@position-try/max-width */ () => seq([ref(594)], [0]),
+        /* 1715 descriptors/@position-try/min-block-size */ () => seq([ref(595)], [0]),
+        /* 1716 descriptors/@position-try/min-height */ () => seq([ref(596)], [0]),
+        /* 1717 descriptors/@position-try/min-inline-size */ () => seq([ref(597)], [0]),
+        /* 1718 descriptors/@position-try/min-width */ () => seq([ref(600)], [0]),
+        /* 1719 descriptors/@position-try/position-anchor */ () => seq([ref(682)], [0]),
+        /* 1720 descriptors/@position-try/position-area */ () => seq([ref(683)], [0]),
+        /* 1721 descriptors/@position-try/right */ () => seq([ref(700)], [0]),
+        /* 1722 descriptors/@position-try/top */ () => seq([ref(873)], [0]),
+        /* 1723 descriptors/@position-try/width */ () => seq([ref(912)], [0]),
+        /* 1724 descriptors/@property/inherits */ () => seq([kws(["true", "false"])], [0]),
+        /* 1725 descriptors/@property/initial-value */ () => seq([opt(leaf("declaration-value"))], [1]),
+        /* 1726 descriptors/@property/syntax */ () => seq([leaf("string")], [0]),
+        /* 1727 descriptors/@view-transition/navigation */ () => seq([kws(["auto", "none"])], [0]),
+        /* 1728 descriptors/@view-transition/types */ () => seq([alt([seq([kw("none")], [0]), seq([rep(seq([ref(1623)], [0]), false)], [0])])], [0]),
     ];
 
     /**
@@ -28909,20 +29102,21 @@
     }
     /**
      * a keyword: `auto`, `solid`. the keyword is matched ignoring the case, and the token is rewritten with its canonical
-     * (lowercase) spelling: `AUTO` is rendered `auto`. a token that is not an identifier does not match, except `none`,
-     * which is also an image constant (`<image> | none`).
+     * spelling, the spelling of the syntax: `AUTO` is rendered `auto`, `a4` is rendered `A4` (`<page-size>`). a token that
+     * is not an identifier does not match, except `none`, which is also an image constant (`<image> | none`).
      *
      * generated as `kw("auto")`. a keyword is not traced: the trace contains the type or the property it belongs to
-     * @param value the keyword, in lowercase
+     * @param value the keyword, as it is written in the syntax
      * @returns a matcher of one token
      */
     function kw(value) {
+        const lower = lowercase(value);
         return (c, p) => {
             const substituted = substitute$1(c, p);
             if (substituted !== FAIL) {
                 return substituted;
             }
-            if (identValue(c, c.toks[p]) === value) {
+            if (identValue(c, c.toks[p]) === lower) {
                 const canonical = c.arena.internString(value);
                 // enforce case
                 if (canonical !== c.arena.stringValue[c.toks[p]]) {
@@ -28934,23 +29128,30 @@
         };
     }
     /**
-     * alternative keywords: `solid | dashed | dotted`, compiled into one set lookup instead of an {@link alt} of
+     * alternative keywords: `solid | dashed | dotted`, compiled into one map lookup instead of an {@link alt} of
      * {@link kw}. the keyword is matched ignoring the case and rewritten with its canonical spelling, like {@link kw}.
      *
      * generated as `kws(["solid", "dashed", "dotted"])`. the keywords are not traced
-     * @param values the keywords, in lowercase
+     * @param values the keywords, as they are written in the syntax
      * @returns a matcher of one token
      */
     function kws(values) {
-        const set = new Set(values);
+        // the spelling of the syntax, by lowercase keyword: the first one wins
+        const spellings = new Map();
+        for (const value of values) {
+            if (!spellings.has(lowercase(value))) {
+                spellings.set(lowercase(value), value);
+            }
+        }
         return (c, p) => {
             const substituted = substitute$1(c, p);
             if (substituted !== FAIL) {
                 return substituted;
             }
             const value = identValue(c, c.toks[p]);
-            if (value !== null && set.has(value)) {
-                const canonical = c.arena.internString(value);
+            const spelling = value === null ? undefined : spellings.get(value);
+            if (spelling !== undefined) {
+                const canonical = c.arena.internString(spelling);
                 // enforce case
                 if (canonical !== c.arena.stringValue[c.toks[p]]) {
                     c.arena.stringValue[c.toks[p]] = canonical;
@@ -29845,6 +30046,27 @@
         }
         const index = definitions.get(key);
         return index === undefined ? null : definition(index);
+    }
+    /**
+     * the compiled definition of a syntax that is a single declaration, type or function (`<'border'>`, `<color>`,
+     * `<rgb()>`), null for another syntax
+     * @param syntax
+     */
+    function definitionKey(syntax) {
+        const declaration = syntax.match(/^\s*<'([\w-]+)'>\s*$/);
+        if (declaration !== null) {
+            return "declarations/" + lowercase(declaration[1]);
+        }
+        const type = syntax.match(/^\s*<([\w-]+(?:\(\))?)>\s*$/);
+        if (type === null) {
+            return null;
+        }
+        for (const group of ["syntaxes/", "types/"]) {
+            if (compiledMatcher(group + type[1]) !== null) {
+                return group + type[1];
+            }
+        }
+        return null;
     }
     /**
      * match the tokens of a value with a compiled matcher
@@ -31015,6 +31237,10 @@
                             stack.pop();
                             break;
                         }
+                        // the modifier is case-insensitive, rendered in lowercase: `[a="b" I]` is `[a="b" i]`
+                        if (arena.dataTypes[slice[0]] === exports.EnumToken.IdenTokenType) {
+                            arena.stringValue[slice[0]] = arena.lowerStringId(arena.stringValue[slice[0]]);
+                        }
                         if (arena.dataTypes[slice[0]] !== exports.EnumToken.IdenTokenType ||
                             (arena.resolveString(arena.stringValue[slice[0]]) !== "i" &&
                                 arena.resolveString(arena.stringValue[slice[0]]) !== "s")) {
@@ -31507,6 +31733,136 @@
      */
     let validationTrace = null;
     /**
+     * true if `none` is a <custom-ident> in the definition being validated: `none` is special only when the definition lists
+     * it as a keyword. `font-family: none` and `grid-row-start: none` are identifiers, `transition-property: none, a` is
+     * invalid. set by the validation of a definition (see {@link enterDefinition}), it is the value of the outermost one
+     */
+    let noneIsIdent = false;
+    /**
+     * the number of definitions being validated, see {@link enterDefinition}. the syntaxes matched inside a definition are
+     * the syntaxes it references
+     */
+    let definitionDepth = 0;
+    /**
+     * start the validation of a definition: {@link noneIsIdent} is set by the outermost definition. the validation is ended
+     * with {@link leaveDefinition}
+     * @param syntaxes the definition
+     * @returns the value of noneIsIdent to restore
+     */
+    function enterDefinition(syntaxes) {
+        const outer = noneIsIdent;
+        if (definitionDepth++ === 0 && syntaxes != null) {
+            noneIsIdent = !definesNone(syntaxes);
+        }
+        return outer;
+    }
+    /**
+     * end the validation of a definition, see {@link enterDefinition}
+     * @param outer the value returned by enterDefinition()
+     */
+    function leaveDefinition(outer) {
+        definitionDepth--;
+        noneIsIdent = outer;
+    }
+    /**
+     * the definitions that list `none` as a keyword, see {@link definesNone}
+     */
+    const noneDefinitions = new WeakMap();
+    /**
+     * true if a definition lists `none` as a keyword, in its own syntax: the referenced syntaxes are not searched.
+     * `transition-property: none | <single-transition-property>#` lists it, `grid-row-start: <grid-line>` does not. a
+     * syntax that is a reference (`<'transition-property'>`, see matchSyntax()) is the definition it references
+     * @param syntaxes the definition
+     */
+    function definesNone(syntaxes) {
+        let result = noneDefinitions.get(syntaxes);
+        if (result === undefined) {
+            const referenced = referencedDefinition(syntaxes);
+            if (referenced !== null) {
+                result = definesNone(referenced);
+                noneDefinitions.set(syntaxes, result);
+                return result;
+            }
+            const visited = new Set();
+            const search = (value) => {
+                if (value == null || typeof value !== "object" || visited.has(value)) {
+                    return false;
+                }
+                visited.add(value);
+                if (Array.isArray(value)) {
+                    return value.some(search);
+                }
+                const token = value;
+                if (token.typ === exports.ValidationTokenEnum.Keyword && equalsIgnoreCase(token.val, "none")) {
+                    return true;
+                }
+                return Object.values(value).some(search);
+            };
+            result = search(syntaxes);
+            noneDefinitions.set(syntaxes, result);
+        }
+        return result;
+    }
+    /**
+     * the definition referenced by a syntax that is a single reference without a multiplier: `<'transition-property'>` is
+     * the syntax of `transition-property`, `<grid-line>` the syntax of the type. null for another syntax, or a built-in type
+     * (`<length>`)
+     * @param syntaxes
+     */
+    function referencedDefinition(syntaxes) {
+        if (syntaxes.length !== 1) {
+            return null;
+        }
+        const token = syntaxes[0];
+        if ((token.typ !== exports.ValidationTokenEnum.DeclarationType && token.typ !== exports.ValidationTokenEnum.PropertyType) ||
+            token.isList ||
+            token.isRepeatable ||
+            token.isRepeatableAtLeastOnce ||
+            token.isOptional ||
+            token.match != null ||
+            token.range != null) {
+            return null;
+        }
+        const referenced = getParsedSyntax(token.typ === exports.ValidationTokenEnum.DeclarationType
+            ? exports.ValidationSyntaxGroupEnum.Declarations
+            : exports.ValidationSyntaxGroupEnum.Syntaxes, token.val);
+        return referenced === syntaxes ? null : referenced;
+    }
+    /**
+     * match the tokens of a value with the compiled matcher of a definition, the interpreter is not used: see
+     * {@link compiledVerdict}. `none` is a keyword or an identifier of the definition, see {@link enterDefinition}
+     * @param arena
+     * @param key the definition, `group/name` (see {@link syntaxKey})
+     * @param syntaxes the syntax being validated
+     * @param tokens the value tokens
+     * @param options
+     * @returns true if the value is valid, false if the interpreter must validate it: the definition is not compiled, the
+     * value contains a substitution function that the compiled matcher does not match, or the compiled matcher rejects it
+     */
+    function matchCompiledDefinition(arena, key, syntaxes, tokens, options) {
+        const matcher = compiledMatcher(key);
+        if (matcher === null) {
+            return false;
+        }
+        encodingLength = 0;
+        encodingHash = 0x811c9dc5;
+        encodingBail = false;
+        encodingSubstitution = false;
+        for (let i = 0; i < tokens.length; i++) {
+            encodeToken(arena, tokens[i]);
+        }
+        if (encodingBail) {
+            return false;
+        }
+        const outer = enterDefinition(syntaxes);
+        try {
+            return matchCompiled(arena, matcher, tokens, options);
+        }
+        finally {
+            leaveDefinition(outer);
+        }
+    }
+    /**
      * the trace of the last value validated by {@link matchDeclarationSyntax} (see `Features.TRACE_VALIDATION`), null when
      * it was not traced. the trace is returned once
      */
@@ -31545,6 +31901,23 @@
      * @param options
      */
     function matchDefinition(arena, syntaxes, tokens, options) {
+        const outer = enterDefinition(syntaxes);
+        try {
+            return validateDefinition(arena, syntaxes, tokens, options);
+        }
+        finally {
+            leaveDefinition(outer);
+        }
+    }
+    /**
+     * {@link matchDefinition}, once `none` is known to be a keyword or an identifier of the definition, see
+     * {@link enterDefinition}
+     * @param arena
+     * @param syntaxes
+     * @param tokens
+     * @param options
+     */
+    function validateDefinition(arena, syntaxes, tokens, options) {
         validationTrace = null;
         encodingLength = 0;
         encodingHash = 0x811c9dc5;
@@ -31639,6 +32012,23 @@
      * @returns true if the value is valid
      */
     function isValidDeclarationValue(arena, syntaxes, declaration, options) {
+        const outer = enterDefinition(syntaxes);
+        try {
+            return isValidValue(arena, syntaxes, declaration, options);
+        }
+        finally {
+            leaveDefinition(outer);
+        }
+    }
+    /**
+     * {@link isValidDeclarationValue}, once `none` is known to be a keyword or an identifier of the definition, see
+     * {@link enterDefinition}
+     * @param arena
+     * @param syntaxes
+     * @param declaration
+     * @param options
+     */
+    function isValidValue(arena, syntaxes, declaration, options) {
         encodingLength = 0;
         encodingHash = 0x811c9dc5;
         encodingBail = false;
@@ -31724,6 +32114,8 @@
         const length = visitedLength;
         // the result object is passed to the matching functions, which fill it
         const out = createMatch();
+        // the outermost call validates a definition, see enterDefinition()
+        const outer = enterDefinition(syntaxes);
         let result;
         visitedBase = visitedLength;
         try {
@@ -31732,6 +32124,7 @@
         finally {
             visitedBase = base;
             visitedLength = length;
+            leaveDefinition(outer);
         }
         if (syntaxes != null && result.success && result.syntaxToken != null) {
             const index = syntaxes.indexOf(result.syntaxToken);
@@ -33239,7 +33632,8 @@
                 // inlined: arena.typeOf(token)
                 if (success && arena.dataTypes[token] === exports.EnumToken.IdenTokenType) {
                     const val = arena.resolveString(arena.lowerStringId(arena.stringValue[token]));
-                    success = "none" !== val && !allValues.includes(val);
+                    // `none` is a keyword when the definition lists it, an identifier otherwise, see noneIsIdent
+                    success = (noneIsIdent || "none" !== val) && !allValues.includes(val);
                 }
                 break;
             case "any-value": {
@@ -34437,33 +34831,41 @@
     const parseModeFlags = exports.ParseMode.WHITE_SPACE | exports.ParseMode.FAST | exports.ParseMode.DEFAULT;
     /**
      * the settings of the skip modes (see {@link ParseMode.WHITE_SPACE}): the css is not validated nor minified, the colors
-     * are not parsed unless they are converted (see {@link applySkipModeOptions}). they replace the options, except an
-     * explicit `validation: true`
+     * are not parsed unless they are converted (see {@link applySkipModeOptions}). they are the defaults of the options:
+     * an option that is given is kept
      */
     const skipModeOptions = Object.freeze({
         minify: false,
         minifyValues: false,
         convertColor: false,
         validation: false,
-        parseColor: false,
         resolveImport: false,
         mergeRules: exports.MergeRulesEnum.None,
         // the empty nodes are removed in all the modes: it is cheap
         features: exports.Features.REMOVE_EMPTY_RULES,
     });
     /**
-     * apply the settings of the skip modes (see {@link skipModeOptions}). the colors are converted on request
-     * (`convertColor`): the colors of the parsed values are parsed, the raw nodes are rendered as they are written. an
-     * explicit `validation: true` is kept
-     * @param options
+     * apply the settings of the skip modes (see {@link skipModeOptions}) to the options that are not given. the colors are
+     * parsed when they are converted (`convertColor`), unless `parseColor` is given
+     * @param options the options of the parse, the defaults merged
+     * @param given the options of the caller: an option that is set is kept
      *
      * @internal
      */
-    function applySkipModeOptions(options) {
-        const convertColor = options.convertColor ?? false;
-        // an explicit `validation: true` wins: the css is parsed and validated, see skipFlags()
-        const validation = options.validation === true;
-        Object.assign(options, skipModeOptions, { convertColor, parseColor: convertColor !== false, validation });
+    function applySkipModeOptions(options, given) {
+        for (const key in skipModeOptions) {
+            if (given[key] == null) {
+                // @ts-ignore
+                options[key] = skipModeOptions[key];
+            }
+        }
+        // `minify: true` minifies the parsed values too, unless `minifyValues` is given
+        if (given.minifyValues == null && given.minify != null) {
+            options.minifyValues = !!given.minify;
+        }
+        if (given.parseColor == null) {
+            options.parseColor = options.convertColor != null && options.convertColor !== false;
+        }
     }
     /**
      * true if a mode is a combination of the modes of {@link ParseMode}: the bits of {@link ParseMode.WHITE_SPACE} are set
@@ -34530,6 +34932,10 @@
      */
     function renderFeatures(options) {
         const renderOptions = { ...options };
+        // the skip modes: the features of skipModeOptions when they are not given
+        if (renderOptions.features == null && parseMode(renderOptions) === exports.ParseMode.WHITE_SPACE) {
+            renderOptions.features = skipModeOptions.features;
+        }
         resolveFeatures(renderOptions);
         renderOptions.features = renderOptions.features & ~exports.Features.EXPAND_NESTING_RULES;
         return renderOptions;
@@ -36154,25 +36560,39 @@
         }
     }
     /**
+     * the render options of the skip modes (see {@link ParseMode.WHITE_SPACE}): the defaults of the options that are not
+     * given. the values and the colors of the parsed values are minified on request (`minifyValues`, `convertColor`)
+     */
+    const skipRenderOptions = Object.freeze({
+        beautify: false,
+        minify: false,
+        minifyValues: false,
+        convertColor: false,
+        // the empty nodes are removed in all the modes: it is cheap
+        features: exports.Features.REMOVE_EMPTY_RULES,
+        removeComments: true,
+    });
+    /**
      * copy of the options with the defaults of the missing options
      * @param options
      *
      * @internal
      */
     function resolveRenderOptions(options, warnings) {
-        // the skip modes (see ParseMode.WHITE_SPACE): the whitespace and the comments are removed, nothing is minified
+        // the skip modes (see ParseMode.WHITE_SPACE): the whitespace and the comments are removed, nothing is minified. they
+        // are the defaults of the options that are not given
         if (parseMode(options) & exports.ParseMode.WHITE_SPACE) {
-            options = {
-                beautify: false,
-                ...options,
-                minify: false,
-                minifyValues: false,
-                // on request: the colors of the parsed values, see applySkipModeOptions()
-                convertColor: options.convertColor ?? false,
-                // the empty nodes are removed in all the modes: it is cheap
-                features: exports.Features.REMOVE_EMPTY_RULES,
-                removeComments: options.removeComments ?? true,
-            };
+            options = { ...options };
+            // `minify: true` minifies the parsed values too, unless `minifyValues` is given
+            if (options.minifyValues == null && options.minify != null) {
+                options.minifyValues = !!options.minify;
+            }
+            for (const key in skipRenderOptions) {
+                if (options[key] == null) {
+                    // @ts-ignore
+                    options[key] = skipRenderOptions[key];
+                }
+            }
         }
         const minify = options.minify ?? true;
         const beautify = options.beautify ?? !minify;
@@ -37118,14 +37538,21 @@
             after === exports.EnumToken.ImportantTokenType ||
             isSlashOrStar(arena, previous) ||
             isSlashOrStar(arena, next) ||
-            isComparison(before) ||
-            isComparison(after));
+            isComparison$1(before) ||
+            isComparison$1(after));
+    }
+    /**
+     * true if a token type is the `+` or the `-` of a math function: they are rendered with their spaces
+     * @param type
+     */
+    function isAddOrSub(type) {
+        return type === exports.EnumToken.Add || type === exports.EnumToken.Sub;
     }
     /**
      * true if a token is a comparison of a media or a container range: `<`, `<=`, `>`, `>=`, `(400px <= width < 700px)`
      * @param type
      */
-    function isComparison(type) {
+    function isComparison$1(type) {
         return (type === exports.EnumToken.LtTokenType ||
             type === exports.EnumToken.LteTokenType ||
             type === exports.EnumToken.GtTokenType ||
@@ -38247,6 +38674,10 @@
         const type = arena.dataTypes[token];
         if (type === exports.EnumToken.WhitespaceTokenType ||
             type === exports.EnumToken.CommentTokenType ||
+            // the names of the pseudo-classes are canonical: `:HOVER` is rendered `:hover`, see pseudoNameId()
+            type === exports.EnumToken.PseudoClassTokenType ||
+            type === exports.EnumToken.PseudoElementTokenType ||
+            type === exports.EnumToken.PseudoClassFuncTokenType ||
             isFunctionDefType(type) ||
             // the colors are converted on request, see applySkipModeOptions(). `parseColor: false`: they are kept as they
             // are written
@@ -38338,8 +38769,9 @@
             reducer = null;
         }
         options.minifyValues ??= options.minify;
-        // the skip modes: a token of the input is rendered as it is written, see EnumAstNodeStatus.SourceText
-        if (arena.flags[token] & exports.EnumAstNodeStatus.SourceText) {
+        // the skip modes: a token of the input is rendered as it is written, see EnumAstNodeStatus.SourceText. the values
+        // are minified on request (`minifyValues: true`): the token is rendered from its value
+        if (!options.minifyValues && arena.flags[token] & exports.EnumAstNodeStatus.SourceText) {
             const text = sourceText(arena, token, options, cache, reducer);
             if (text !== null) {
                 return text;
@@ -39090,8 +39522,16 @@
                 return "[";
             case exports.EnumToken.AttrEndTokenType:
                 return "]";
-            case exports.EnumToken.DescendantCombinatorTokenType:
             case exports.EnumToken.WhitespaceTokenType:
+                // the skip modes, the values minified on request: `+` and `-` are rendered with their spaces, the whitespace
+                // of the source around them is not rendered, see sourceText()
+                if (options.minifyValues &&
+                    arena.flags[token] & exports.EnumAstNodeStatus.SourceText &&
+                    (isAddOrSub(arena.dataTypes[arena.previousSibling[token]]) || isAddOrSub(arena.dataTypes[arena.nextSibling[token]]))) {
+                    return "";
+                }
+                return " ";
+            case exports.EnumToken.DescendantCombinatorTokenType:
                 return " ";
             case exports.EnumToken.ColonTokenType:
                 return ":";
@@ -41444,10 +41884,11 @@
             return false;
         }
         const tokens = arena.tokens(declaration);
-        return matchAllSyntaxes(arena, parsed, createValidationContext(arena, tokens), {
-            ...options,
-            source: validationSource,
-        }).success;
+        const validation = { ...options, source: validationSource };
+        // the compiled matcher of the type first (`<length>`, `<'width'>`), the interpreter when it does not accept the value
+        const key = definitionKey(syntax);
+        return ((key !== null && matchCompiledDefinition(arena, key, parsed, tokens, validation)) ||
+            matchAllSyntaxes(arena, parsed, createValidationContext(arena, tokens), validation).success);
     }
     /**
      * custom properties of the rule the `@apply` rule belongs to: the declarations of the nearest style rule and of the
@@ -60717,8 +61158,8 @@
         return angle;
     }
 
-    // the skip flags of the parser (see ParseMode.WHITE_SPACE, SKIP_VALUES, SKIP_PRELUDES_AND_SELECTORS): the selectors, the
-    // preludes of the at-rules and the values of the declarations are not parsed, they are kept as the text of their
+    // the skip flags of the parser (see ParseMode.WHITE_SPACE, skipFlags()): the selectors, the preludes of the at-rules and
+    // the values of the declarations are not parsed, they are kept as the text of their
     // source with the whitespace and the comments removed. the node has the flag EnumAstNodeStatus.Raw
     /**
      * the ascii code units that the statement scanner reads (see {@link parseRawInput}): quotes, `\\`, `/`, parentheses,
@@ -60894,6 +61335,33 @@
         lastRun[name] = runNumber;
     }
     /**
+     * the node type of an at-rule: {@link EnumToken.KeyframesAtRuleNodeType} for `@keyframes` and its vendor prefixed forms
+     * (`@-webkit-keyframes`), their rules are keyframe rules (see `parseSelector()`). {@link EnumToken.AtRuleNodeType}
+     * otherwise
+     * @param arena
+     * @param name string id of the name, without `@`
+     */
+    function atRuleNodeType(arena, name) {
+        const length = arena.stringLength(name);
+        // "keyframes" or "-" + vendor + "-keyframes", ignoring the case. no string is created
+        if (length < 9 ||
+            (length !== 9 &&
+                (length < 12 || arena.stringCodeAt(name, 0) !== 0x2d || arena.stringCodeAt(name, length - 10) !== 0x2d))) {
+            return exports.EnumToken.AtRuleNodeType;
+        }
+        for (let i = 0; i < 9; i++) {
+            // ascii letters: | 0x20 is the lowercase letter
+            if ((arena.stringCodeAt(name, length - 9 + i) | 0x20) !== KEYFRAMES.charCodeAt(i)) {
+                return exports.EnumToken.AtRuleNodeType;
+            }
+        }
+        return exports.EnumToken.KeyframesAtRuleNodeType;
+    }
+    /**
+     * the name of `@keyframes`, see {@link atRuleNodeType}
+     */
+    const KEYFRAMES = "keyframes";
+    /**
      * the string id of a range of a source: a raw string (see `AstArena.storeRaw()`), trimmed when it is rendered or read
      * @param arena
      * @param source the source index
@@ -60942,61 +61410,38 @@
         return arena.internRange(codes, start, end, source);
     }
     /**
-     * the skip flag of the values: a value is the text of its source, see {@link skipFlags}
+     * the skip flag of the values of the declarations, the custom properties excepted (see {@link SKIP_CUSTOM_PROPERTIES}):
+     * a value is the text of its source, see {@link skipFlags}
      * @internal
      */
     const SKIP_VALUES = 0x1;
     /**
-     * the skip flag of the selectors and the at-rule preludes, see {@link skipFlags}. `@import` and `@charset` are not
-     * parsed either: only the whitespace and the balanced tokens are checked, `@charset` requires a single space and a
-     * double quoted string
+     * the skip flag of the at-rule preludes, see {@link skipFlags}. `@import` and `@charset` are not parsed either: only
+     * the whitespace and the balanced tokens are checked, `@charset` requires a single space and a double quoted string
      * @internal
      */
-    const SKIP_PRELUDES_AND_SELECTORS = 0x2;
+    const SKIP_AT_RULE_PRELUDES = 0x2;
     /**
-     * the skip flag of the values of the custom properties: they stay raw when the other values are parsed, see
-     * {@link skipFlags}
+     * the skip flag of the selectors of the rules, see {@link skipFlags}
+     * @internal
+     */
+    const SKIP_SELECTORS = 0x4;
+    /**
+     * the skip flag of the values of the custom properties, see {@link skipFlags}
      * @internal
      */
     const SKIP_CUSTOM_PROPERTIES = 0x40;
     /**
-     * the node keys of a visitor: their handlers receive the nodes, a raw node is parsed on demand with `validateSyntax()`
+     * the skip flags of {@link ParseMode.WHITE_SPACE} without a parse feature: nothing is parsed
+     * @internal
      */
-    const nodeVisitorKeys = new Set(["Declaration", "Rule", "AtRule", "KeyframesRule", "KeyframesAtRule"]);
-    /**
-     * the skip flags that a visitor cancels: it parses what it visits. a `Value` handler parses the values, a token
-     * handler, `All` or a function visitor parse the values, the selectors and the preludes. the node handlers parse
-     * nothing
-     * @param visitor a visitor, a function or an array of visitors
-     */
-    function visitedFlags(visitor) {
-        if (typeof visitor === "function") {
-            return visitor.name === "" || !nodeVisitorKeys.has(visitor.name)
-                ? SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS
-                : 0;
-        }
-        if (visitor == null || typeof visitor !== "object") {
-            return 0;
-        }
-        let flags = 0;
-        for (const [key, value] of Object.entries(visitor)) {
-            if (Array.isArray(visitor)) {
-                flags |= visitedFlags(value);
-            }
-            else if (key === "Value") {
-                flags |= SKIP_VALUES;
-            }
-            else if (!nodeVisitorKeys.has(key)) {
-                flags |= SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS;
-            }
-        }
-        return flags;
-    }
+    const SKIP_ALL = SKIP_VALUES | SKIP_AT_RULE_PRELUDES | SKIP_SELECTORS | SKIP_CUSTOM_PROPERTIES;
     /**
      * the skip flags of the mode of the options, 0 when the css must be parsed: css modules rename the selectors,
      * `validation: true` validates the css. in {@link ParseMode.WHITE_SPACE}, the values, the selectors and the preludes
-     * are raw nodes, a visitor parses what it visits (see {@link visitedFlags}): the values of the custom properties stay
-     * raw
+     * are raw nodes, whatever the visitor: its handlers receive the raw nodes and the raw tokens. the parse features
+     * ({@link Features.PARSE_AT_RULE_PRELUDES}, {@link Features.PARSE_SELECTORS}, {@link Features.PARSE_VALUES},
+     * {@link Features.PARSE_CUSTOM_PROPERTIES}) parse their part, without validation
      * @param mode the resolved mode, see `parseMode()`
      * @param options
      * @internal
@@ -61005,10 +61450,11 @@
         if (mode !== exports.ParseMode.WHITE_SPACE || options.module || options.validation === true) {
             return 0;
         }
-        const visited = visitedFlags(options.visitor);
-        return visited === 0
-            ? SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS
-            : ((SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS) & ~visited) | SKIP_CUSTOM_PROPERTIES;
+        const features = options.features ?? 0;
+        return ((features & exports.Features.PARSE_AT_RULE_PRELUDES ? 0 : SKIP_AT_RULE_PRELUDES) |
+            (features & exports.Features.PARSE_SELECTORS ? 0 : SKIP_SELECTORS) |
+            (features & exports.Features.PARSE_VALUES ? 0 : SKIP_VALUES) |
+            (features & exports.Features.PARSE_CUSTOM_PROPERTIES ? 0 : SKIP_CUSTOM_PROPERTIES));
     }
     /**
      * the status of a raw node: its selector, its prelude or its value is not parsed, the node is not validated
@@ -61033,7 +61479,7 @@
         const first = tokens[start];
         const last = tokens[end - 1];
         if (arena.dataTypes[first] === exports.EnumToken.AtRuleTokenType) {
-            if (!(skip & SKIP_PRELUDES_AND_SELECTORS)) {
+            if (!(skip & SKIP_AT_RULE_PRELUDES)) {
                 return 0;
             }
             const source = arena.getSourceId(first);
@@ -61046,22 +61492,23 @@
             const prelude = end - start === 1
                 ? arena.internString("")
                 : rawString(arena, arena.getSourceId(first), arena.getSpanEnd(first), arena.getSpanEnd(last), RAW_PRELUDE);
-            const node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, arena.name[first], prelude, block, null, RAW_NODE_STATUS, null);
+            const node = arena.createAtRule(
+            // the rules of `@keyframes` are keyframe rules: `from {}`, see parseSelector()
+            atRuleNodeType(arena, arena.name[first]), arena.name[first], prelude, block, null, RAW_NODE_STATUS, null);
             arena.spanLocation(node, first, last);
             return node;
         }
         if (block) {
-            if (!(skip & SKIP_PRELUDES_AND_SELECTORS)) {
+            if (!(skip & SKIP_SELECTORS)) {
                 return 0;
             }
             const node = arena.createRule(exports.EnumToken.RuleNodeType, rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR), null, RAW_NODE_STATUS, null);
             arena.spanLocation(node, first, last);
             return node;
         }
-        // a declaration: `name: value`. a declaration of the stylesheet is invalid: it is parsed and reported. the value of
-        // a custom property stays raw when the other values are parsed, see SKIP_CUSTOM_PROPERTIES
-        if ((!(skip & SKIP_VALUES) &&
-            !(skip & SKIP_CUSTOM_PROPERTIES && arena.dataTypes[first] === exports.EnumToken.DashedIdenTokenType)) ||
+        // a declaration: `name: value`. a declaration of the stylesheet is invalid: it is parsed and reported. the values
+        // of the custom properties have their own flag, see SKIP_CUSTOM_PROPERTIES
+        if (!(skip & (arena.dataTypes[first] === exports.EnumToken.DashedIdenTokenType ? SKIP_CUSTOM_PROPERTIES : SKIP_VALUES)) ||
             contextType === exports.EnumToken.StyleSheetNodeType ||
             (arena.dataTypes[first] !== exports.EnumToken.IdenTokenType && arena.dataTypes[first] !== exports.EnumToken.DashedIdenTokenType)) {
             return 0;
@@ -61156,18 +61603,21 @@
      * @param root the node the statements are appended to
      * @param preserveLicense the license comments (`/*!`) are kept
      * @param removeComments the comments are removed
-     * @param skip the skip flags (see {@link skipFlags}): the selectors and the preludes are parsed without
-     * {@link SKIP_PRELUDES_AND_SELECTORS}, the values without {@link SKIP_VALUES}
+     * @param skip the skip flags (see {@link skipFlags}): the preludes are parsed without {@link SKIP_AT_RULE_PRELUDES},
+     * the selectors without {@link SKIP_SELECTORS}, the values without {@link SKIP_VALUES}, the values of the custom
+     * properties without {@link SKIP_CUSTOM_PROPERTIES}
      * @param parse parses the statements whose selector, prelude or value is parsed, see {@link RawStatementParser}. with
      * no skip flag, every statement is parsed: the text is parsed by the sub-parsers, see `parseTextStatements()`
      * @param open the blocks that the end of the input leaves open are added to it
      * @returns the number of raw nodes created
      * @internal
      */
-    function parseRawInput(arena, source, start, end, root, preserveLicense, removeComments, skip = SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS, parse = null, open = null) {
-        // the statements that are parsed: their selector or their prelude, their value. no skip flag: every statement
-        const parsePreludes = parse !== null && (skip & SKIP_PRELUDES_AND_SELECTORS) === 0;
+    function parseRawInput(arena, source, start, end, root, preserveLicense, removeComments, skip = SKIP_ALL, parse = null, open = null) {
+        // the statements that are parsed: their prelude, their selector, their value. no skip flag: every statement
+        const parsePreludes = parse !== null && (skip & SKIP_AT_RULE_PRELUDES) === 0;
+        const parseSelectors = parse !== null && (skip & SKIP_SELECTORS) === 0;
         const parseValues = parse !== null && (skip & SKIP_VALUES) === 0;
+        const parseCustomProperties = parse !== null && (skip & SKIP_CUSTOM_PROPERTIES) === 0;
         const parseAll = parse !== null && skip === 0;
         const codes = arena.sourceCodes(source);
         if (codes === undefined) {
@@ -61312,9 +61762,11 @@
             // the statement is parsed: the node is appended by the parser, the block of a dropped statement is dropped
             let parsed = false;
             if (parseAll ||
-                (codes[statement] === 0x40 || delimiter === 0x7b
+                (codes[statement] === 0x40
                     ? parsePreludes
-                    : parseValues && colon !== -1 && context !== root && !(custom && skip & SKIP_CUSTOM_PROPERTIES))) {
+                    : delimiter === 0x7b
+                        ? parseSelectors
+                        : (custom ? parseCustomProperties : parseValues) && colon !== -1 && context !== root)) {
                 parsed = true;
                 node = parse(statement, t, delimiter, context) ?? 0;
             }
@@ -61330,7 +61782,9 @@
                 const prelude = rawString(arena, source, name, preludeEnd, RAW_PRELUDE);
                 // `@charset` is followed by a single space and a double quoted string: it is dropped otherwise
                 if (charsetStatus(codes, statement + 1, name, t, delimiter) !== -1) {
-                    node = arena.createAtRule(exports.EnumToken.AtRuleNodeType, nameId, prelude, block, null, RAW_NODE_STATUS, null);
+                    node = arena.createAtRule(
+                    // the rules of `@keyframes` are keyframe rules: `from {}`, see parseSelector()
+                    atRuleNodeType(arena, nameId), nameId, prelude, block, null, RAW_NODE_STATUS, null);
                     // the location of an at-rule starts with its name
                     arena.setTokenLocation(node, source, statement + 1, preludeEnd);
                 }
@@ -64511,6 +64965,18 @@
             const parts = splitTokenList(arena, tokens);
             for (const part of parts) {
                 trimArray(arena, part);
+                // the keywords of the keyframe selectors are case-insensitive, rendered in lowercase: `FROM`, `TO`,
+                // `ENTRY 10%`
+                for (const token of part) {
+                    if (arena.dataTypes[token] === exports.EnumToken.IdenTokenType) {
+                        const id = arena.stringValue[token];
+                        const lower = arena.lowerStringId(id);
+                        if (lower !== id) {
+                            arena.stringValue[token] = lower;
+                            arena.flags[token] &= ~exports.EnumAstNodeStatus.SourceText;
+                        }
+                    }
+                }
                 if (options.minify) {
                     const filtered = part.filter((token) => arena.dataTypes[token] !== exports.EnumToken.WhitespaceTokenType &&
                         arena.dataTypes[token] !== exports.EnumToken.CommentTokenType);
@@ -64617,7 +65083,7 @@
                     arena.dataTypes[next] === exports.EnumToken.DashedIdenTokenType) {
                     arena.dataTypes[token] = exports.EnumToken.PseudoElementTokenType;
                     // ":" + name, no string is created
-                    arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), arena.stringValue[next]));
+                    arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), pseudoNameId(arena, arena.stringValue[next])));
                     arena.spanLocation(token, token, next);
                     checkPseudo(token, false);
                     all[write++] = token;
@@ -64626,7 +65092,7 @@
                 }
                 if (arena.dataTypes[next] === exports.EnumToken.FunctionTokenDefType) {
                     // ":" + name, no string is created. `:name()` is a selector function: looked up once per name
-                    arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), arena.stringValue[next]));
+                    arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), pseudoNameId(arena, arena.stringValue[next])));
                     // the arguments of a pseudo function that has no syntax are not validated: `:foo(1)`
                     arena.dataTypes[token] = exports.EnumToken.PseudoClassFunctionTokenDefType;
                     arena.spanLocation(token, token, next);
@@ -64639,14 +65105,15 @@
             if (arena.dataTypes[token] === exports.EnumToken.DoubleColonTokenType) {
                 const next = tokens[read + 1];
                 if (arena.dataTypes[next] === exports.EnumToken.IdenTokenType) {
+                    const name = pseudoNameId(arena, arena.stringValue[next]);
                     arena.dataTypes[token] = exports.EnumToken.PseudoClassTokenType;
                     // ":" + name for the pseudo elements with a single colon syntax, "::" + name otherwise. no string is
                     // created
                     pseudoBuilder.reset().appendCode(0x3a);
-                    if (!isSingleColonPseudoElement(arena, arena.stringValue[next])) {
+                    if (!isSingleColonPseudoElement(arena, name)) {
                         pseudoBuilder.appendCode(0x3a);
                     }
-                    arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder, arena.stringValue[next]));
+                    arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder, name));
                     arena.spanLocation(token, token, next);
                     checkPseudo(token, false);
                     all[write++] = token;
@@ -64655,7 +65122,7 @@
                 }
                 if (arena.dataTypes[next] === exports.EnumToken.FunctionTokenDefType) {
                     // "::" + name, no string is created
-                    arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a).appendCode(0x3a), arena.stringValue[next]));
+                    arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a).appendCode(0x3a), pseudoNameId(arena, arena.stringValue[next])));
                     // the arguments of a pseudo function that has no syntax are not validated: `::foo(1)`
                     arena.dataTypes[token] = exports.EnumToken.PseudoClassFunctionTokenDefType;
                     arena.spanLocation(token, token, next);
@@ -64932,9 +65399,9 @@
             if (!isFunction && nextType !== exports.EnumToken.IdenTokenType && nextType !== exports.EnumToken.DashedIdenTokenType) {
                 continue;
             }
-            const single = type === exports.EnumToken.ColonTokenType ||
-                (!isFunction && isSingleColonPseudoElement(arena, arena.stringValue[next]));
-            arena.stringValue[token] = arena.internString((single ? ":" : "::") + arena.resolveString(arena.stringValue[next]));
+            const nameId = pseudoNameId(arena, arena.stringValue[next]);
+            const single = type === exports.EnumToken.ColonTokenType || (!isFunction && isSingleColonPseudoElement(arena, nameId));
+            arena.stringValue[token] = arena.internString((single ? ":" : "::") + arena.resolveString(nameId));
             arena.dataTypes[token] = isFunction
                 ? exports.EnumToken.PseudoClassFunctionTokenDefType
                 : type === exports.EnumToken.ColonTokenType
@@ -65011,6 +65478,15 @@
             }
         }
         return false;
+    }
+    /**
+     * id of the canonical spelling of a pseudo-class or a pseudo-element name, without the colons: the names are
+     * case-insensitive and the known names are in lowercase, `HOVER` is `hover`. a custom name (`--Name`) keeps its case
+     * @param arena
+     * @param id string id of the name
+     */
+    function pseudoNameId(arena, id) {
+        return arena.stringCodeAt(id, 0) === 0x2d && arena.stringCodeAt(id, 1) === 0x2d ? id : arena.lowerStringId(id);
     }
     /**
      * true if ":" + the string is a pseudo element with a single colon syntax (`:before`). the string is not created
@@ -66118,6 +66594,45 @@
         return node;
     }
     /**
+     * true if an at-rule has at least one descriptor, see {@link isDisallowedDescriptor}
+     * @param descriptors the descriptors of the at-rule
+     */
+    function hasDescriptors(descriptors) {
+        for (const _ in descriptors) {
+            return true;
+        }
+        return false;
+    }
+    /**
+     * true if a declaration exists but is not allowed in the block of an at-rule: the at-rule has descriptors and its body
+     * syntax is a `<declaration-list>` (`@font-face`, `@property`), its declarations are its descriptors. `color` is not
+     * allowed in `@font-face`, neither is `size` (a descriptor of `@page`). `foo` is unknown. the properties are allowed in a `<declaration-rule-list>` (`@page`) or a
+     * `<rule-list>` (`@container`)
+     * @param arena
+     * @param nam the name of the declaration
+     * @param parent the at-rule
+     * @param isAtRule the declaration is in the block of an at-rule
+     * @param parentNam the name of the at-rule
+     */
+    function isDisallowedDescriptor(arena, nam, parent, isAtRule, parentNam) {
+        if (!isAtRule || parent == null || parentNam === "import" || parentNam === "supports" || parentNam === "media") {
+            return false;
+        }
+        const rules = getAtRuleSyntax(arena, arena.name[parent]);
+        const descriptors = rules?.getPropertyDescriptors() ?? null;
+        const block = rules?.getBlockRules() ?? null;
+        return (descriptors != null &&
+            descriptors[nam] == null &&
+            // a user at-rule without descriptors has an empty list: its body syntax decides
+            hasDescriptors(descriptors) &&
+            // the declaration exists: a property, or the descriptor of another at-rule (`font-display` in `@counter-style`)
+            (getParsedSyntax(exports.ValidationSyntaxGroupEnum.Declarations, nam) != null || isDescriptorName(nam)) &&
+            block !== null &&
+            block.length === 1 &&
+            block[0].typ === exports.ValidationTokenEnum.PropertyType &&
+            block[0].val === "declaration-list");
+    }
+    /**
      * the syntax of a declaration: the syntax of the property, or of the descriptor of the at-rule that contains it. null
      * when the property or the descriptor is not known
      * @param arena
@@ -66505,6 +67020,24 @@
         const unknownUnit = arena.dataTypes[name] === exports.EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)
             ? findUnknownUnit(arena, tokens)
             : 0;
+        // a declaration that is not a descriptor of an at-rule whose declarations are its descriptors: `color` in
+        // `@font-face`. it is dropped, whatever the value of `validation` and `lenient`
+        if (arena.dataTypes[name] === exports.EnumToken.IdenTokenType &&
+            !equalsIgnoreCase("composes", nam) &&
+            isDisallowedDescriptor(arena, nam, parent, isAtRule, parentNam)) {
+            const error = {
+                action: "drop",
+                message: `<declaration> not allowed in @${parentNam}`,
+                node: name,
+                // inlined: options.source!.getSourceLocation(arena.getSpanStart(name))
+                location: [options.source.file, ...options.source.lineStarts.getOffsets(arena.getSpanStart(name))],
+            };
+            if (tokens.length > 0) {
+                arena.spanLocation(name, name, tokens[tokens.length - 1]);
+            }
+            errors.push(error);
+            return createDeclarationNode(arena, name, tokens, exports.EnumAstNodeStatus.Disallowed, [error]);
+        }
         // `composes` is a declaration of the CSS modules, it is parsed below: it is not validated
         // inlined: arena.typeOf(name)
         if (validate && arena.dataTypes[name] === exports.EnumToken.IdenTokenType && !equalsIgnoreCase("composes", nam)) {
@@ -67690,6 +68223,25 @@
         }
         return result === query ? tokens : [list[0], arena.createToken(exports.EnumToken.WhitespaceTokenType), result];
     }
+    /**
+     * the canonical spelling of the name of a media feature or a container feature: the names are case-insensitive,
+     * `(MIN-WIDTH: 1px)` is `(min-width: 1px)`. a custom name (`--Name`) and a token that is not an identifier are kept. in
+     * {@link ParseMode.WHITE_SPACE}, the name is rendered from its value, see {@link EnumAstNodeStatus.SourceText}
+     * @param arena
+     * @param token
+     * @internal
+     */
+    function canonicalFeatureName(arena, token) {
+        if (arena.dataTypes[token] !== exports.EnumToken.IdenTokenType) {
+            return;
+        }
+        const id = arena.stringValue[token];
+        const lower = arena.lowerStringId(id);
+        if (lower !== id) {
+            arena.stringValue[token] = lower;
+            arena.flags[token] &= ~exports.EnumAstNodeStatus.SourceText;
+        }
+    }
 
     // https://drafts.csswg.org/mediaqueries/#media-descriptor-table:~:text=It%20is%20invalid%20to%20mix%20and%20and%20or%20and%20not%20at%20the%20same%20%E2%80%9Clevel%E2%80%9D%20of%20a%20media%20query%2E
     // 'or' is not allowed at the same level as 'and' and 'not'
@@ -68056,6 +68608,8 @@
                                     const names = trimArray(arena, tokens.slice(index2 + 1, index));
                                     const filteredNames = names.filter((n) => arena.dataTypes[n] !== exports.EnumToken.WhitespaceTokenType &&
                                         arena.dataTypes[n] !== exports.EnumToken.CommentTokenType);
+                                    // the name of the feature is case-insensitive, rendered in lowercase: `(1px < WIDTH < 2px)`
+                                    canonicalFeatureName(arena, filteredNames[0]);
                                     const name = arena.resolveString(arena.stringValue[filteredNames[0]]);
                                     const mfInfo = getMFInfo(name);
                                     for (const val of [left, right]) {
@@ -68161,6 +68715,8 @@
                                 }
                                 const filteredNames = (names).filter((n) => arena.dataTypes[n] !== exports.EnumToken.WhitespaceTokenType &&
                                     arena.dataTypes[n] !== exports.EnumToken.CommentTokenType);
+                                // the name of the feature is case-insensitive, rendered in lowercase: `(MIN-WIDTH: 1px)`
+                                canonicalFeatureName(arena, filteredNames[0]);
                                 const name = arena.resolveString(arena.stringValue[filteredNames[0]]);
                                 const mfInfo = getMFInfo(name);
                                 if ((options.features ?? exports.Features.DEFAULT) & exports.Features.COMPUTE_CALC_EXPRESSION) {
@@ -68377,7 +68933,21 @@
             tokens.push(stream[i]);
             if (arena.dataTypes[stream[i]] === exports.EnumToken.ColonTokenType) {
                 if (arena.dataTypes[stream[i + 1]] === exports.EnumToken.IdenTokenType) {
-                    const val = arena.resolveString(arena.stringValue[stream[i + 1]]);
+                    // a pseudo-class of `selector()` (`selector(a:HOVER)`) is case-insensitive. `(display: GRID)`: the
+                    // value is kept, the name of the property is case-insensitive
+                    const inSelector = stack.some((t) => isFunctionDefType(arena.dataTypes[t]) && arena.stringEqualsIgnoreCase(arena.stringValue[t], "selector"));
+                    if (!inSelector) {
+                        let k = tokens.length - 2;
+                        while (k >= 0 &&
+                            (arena.dataTypes[tokens[k]] === exports.EnumToken.WhitespaceTokenType ||
+                                arena.dataTypes[tokens[k]] === exports.EnumToken.CommentTokenType)) {
+                            k--;
+                        }
+                        if (k >= 0 && arena.dataTypes[tokens[k]] === exports.EnumToken.IdenTokenType) {
+                            arena.stringValue[tokens[k]] = arena.lowerStringId(arena.stringValue[tokens[k]]);
+                        }
+                    }
+                    const val = arena.resolveString(inSelector ? pseudoNameId(arena, arena.stringValue[stream[i + 1]]) : arena.stringValue[stream[i + 1]]);
                     arena.dataTypes[stream[i]] = pseudoElements.includes(val)
                         ? exports.EnumToken.PseudoElementTokenType
                         : exports.EnumToken.PseudoClassTokenType;
@@ -68389,7 +68959,7 @@
                     continue;
                 }
                 if (arena.dataTypes[stream[i + 1]] === exports.EnumToken.FunctionTokenDefType) {
-                    val = ":" + arena.resolveString(arena.stringValue[stream[i + 1]]);
+                    val = ":" + arena.resolveString(pseudoNameId(arena, arena.stringValue[stream[i + 1]]));
                     arena.dataTypes[stream[i]] =
                         lowercase(val) + "()" in getSyntaxConfig().selectors
                             ? exports.EnumToken.PseudoClassFunctionTokenDefType
@@ -68633,11 +69203,13 @@
         }
         // layer | layer(<layer-name>)
         if (arena.dataTypes[stream[index]] === exports.EnumToken.IdenTokenType &&
-            "layer".localeCompare(arena.resolveString(arena.stringValue[stream[index]])) === 0) {
+            arena.stringEqualsIgnoreCase(arena.stringValue[stream[index]], "layer")) {
+            // the keyword is case-insensitive, rendered in lowercase: `LAYER`
+            canonicalFeatureName(arena, stream[index]);
             tokens.push(stream[index++]);
         }
         else if (isFunctionDefType(arena.dataTypes[stream[index]]) &&
-            "layer".localeCompare(arena.resolveString(arena.stringValue[stream[index]])) === 0) {
+            arena.stringEqualsIgnoreCase(arena.stringValue[stream[index]], "layer")) {
             stack.push(stream[index]);
             tokens.push(stream[index++]);
             // <layer-name">
@@ -68964,6 +69536,11 @@
     }
 
     /**
+     * the container features whose value is a keyword: the size feature `orientation` and the scroll-state features. the
+     * keywords are case-insensitive, rendered in lowercase
+     */
+    const containerKeywordFeatures = new Set(["orientation", "scrollable", "scrolled", "snapped", "stuck"]);
+    /**
      * parse and validate the prelude of `@container`
      */
     function parseAtRuleContainerQueryList(arena, stream, context, options = {}) {
@@ -69265,6 +69842,18 @@
                                                 values[l] = value[0];
                                             }
                                         }
+                                    }
+                                }
+                                // the name of the feature is case-insensitive, rendered in lowercase: `(MIN-WIDTH: 1px)`
+                                for (const name of names) {
+                                    canonicalFeatureName(arena, name);
+                                }
+                                // the value of a keyword feature is case-insensitive: `(orientation: LANDSCAPE)`
+                                if (arena.dataTypes[op] === exports.EnumToken.ColonTokenType &&
+                                    names.some((name) => arena.dataTypes[name] === exports.EnumToken.IdenTokenType &&
+                                        containerKeywordFeatures.has(arena.resolveString(arena.stringValue[name])))) {
+                                    for (const value of values) {
+                                        canonicalFeatureName(arena, value);
                                     }
                                 }
                                 const token = arena.createToken(exports.EnumToken.MediaQueryConditionTokenType);
@@ -69698,15 +70287,272 @@
         for (const token of tokens) {
             visit(token);
         }
-        // the raw selector is not read when it has no `:lang()`
+        const source = arena.resolveString(selector);
+        // the names of the pseudo-classes and the pseudo-elements are canonical: `:HOVER` is `:hover`
+        const text = canonicalPseudoNames(source);
         if (languages.length === 0) {
-            return selector;
+            return text === source ? selector : arena.internString(text);
         }
-        const text = arena.resolveString(selector);
         let index = 0;
-        return arena.internString(
-        // the name is kept as it is written: `:LANG(`
-        text.replace(/:lang\([^)]*\)/gi, (match) => index < languages.length ? match.slice(0, 6) + languages[index++] : match));
+        return arena.internString(text.replace(/:lang\([^)]*\)/g, (match) => index < languages.length ? match.slice(0, 6) + languages[index++] : match));
+    }
+    /**
+     * the identifiers of a prelude that {@link canonicalPrelude} renders in their canonical spelling
+     */
+    var CanonicalNames;
+    (function (CanonicalNames) {
+        /**
+         * the names of the features, the properties (`(DISPLAY: grid)`), the operators (`AND`) and the pseudo-classes of
+         * `selector()`: a container name and a value are kept
+         */
+        CanonicalNames[CanonicalNames["Features"] = 0] = "Features";
+        /**
+         * {@link CanonicalNames.Features}, and the value of the keyword features of `@container`: `(orientation: LANDSCAPE)`
+         */
+        CanonicalNames[CanonicalNames["Container"] = 1] = "Container";
+        /**
+         * every identifier: the media types, the operators, the names and the values of the features are case-insensitive
+         */
+        CanonicalNames[CanonicalNames["All"] = 2] = "All";
+        /**
+         * the names of the pseudo-classes and the pseudo-elements: the arguments of `selector()`
+         */
+        CanonicalNames[CanonicalNames["Selector"] = 3] = "Selector";
+    })(CanonicalNames || (CanonicalNames = {}));
+    /**
+     * true if a token is the comparison of a range: `<`, `<=`, `>`, `>=`, `=`, see {@link canonicalPrelude}
+     * @param arena
+     * @param token
+     */
+    function isComparison(arena, token) {
+        const type = arena.dataTypes[token];
+        return (type === exports.EnumToken.LtTokenType ||
+            type === exports.EnumToken.LteTokenType ||
+            type === exports.EnumToken.GtTokenType ||
+            type === exports.EnumToken.GteTokenType ||
+            (type === exports.EnumToken.DelimTokenType && arena.stringEquals(arena.stringValue[token], "=")));
+    }
+    /**
+     * write the case-insensitive names of the prelude of an `@import` in their canonical spelling, see
+     * {@link canonicalPrelude}: the media query list (`SCREEN AND (MIN-WIDTH: 1px)`), and the condition of `supports()`
+     * like `@supports`. the url and the name of `layer()` are kept
+     * @param arena
+     * @param tokens the prelude tokens, parsed by parseTokens()
+     */
+    function canonicalImport(arena, tokens) {
+        for (const token of tokens) {
+            const type = arena.dataTypes[token];
+            if (isFunctionType(type)) {
+                if (arena.stringEqualsIgnoreCase(arena.stringValue[token], "supports")) {
+                    canonicalPrelude(arena, arena.tokens(token), 0 /* CanonicalNames.Features */);
+                }
+            }
+            else if (type !== exports.EnumToken.UrlFunctionTokenType && type !== exports.EnumToken.StringTokenType) {
+                canonicalPrelude(arena, [token], 2 /* CanonicalNames.All */);
+            }
+        }
+    }
+    /**
+     * the case-insensitive identifiers of the tokens of a prelude of the skip modes (see {@link ParseMode.WHITE_SPACE}) in
+     * their canonical spelling: the prelude is not parsed, the identifiers are rendered from their value
+     * (`@media SCREEN AND (MIN-WIDTH: 1px)` is `@media screen and (min-width: 1px)`). the custom names (`--Name`) are kept
+     * @param arena
+     * @param tokens
+     * @param names the identifiers that are case-insensitive
+     */
+    function canonicalPrelude(arena, tokens, names) {
+        for (let i = 0; i < tokens.length; i++) {
+            const token = tokens[i];
+            const type = arena.dataTypes[token];
+            if (type === exports.EnumToken.WhitespaceTokenType || type === exports.EnumToken.CommentTokenType) {
+                continue;
+            }
+            if (isPseudoType(type)) {
+                // the colon and the name are merged by parseTokens(): `:HOVER`, `:HAS(`. the value of `(display: GRID)` is kept
+                if (names === 2 /* CanonicalNames.All */) {
+                    // `(orientation: LANDSCAPE)`: the keywords of the media features are case-insensitive
+                    canonicalIdent(arena, token);
+                }
+                else if (names === 1 /* CanonicalNames.Container */) {
+                    let previous = i - 1;
+                    while (previous >= 0 &&
+                        (arena.dataTypes[tokens[previous]] === exports.EnumToken.WhitespaceTokenType ||
+                            arena.dataTypes[tokens[previous]] === exports.EnumToken.CommentTokenType)) {
+                        previous--;
+                    }
+                    // the value of a keyword feature: `(orientation: LANDSCAPE)`. the name is canonical already
+                    if (previous >= 0 &&
+                        arena.dataTypes[tokens[previous]] === exports.EnumToken.IdenTokenType &&
+                        containerKeywordFeatures.has(arena.resolveString(arena.stringValue[tokens[previous]]))) {
+                        canonicalIdent(arena, token);
+                    }
+                }
+                else if (names === 3 /* CanonicalNames.Selector */) {
+                    const id = arena.stringValue[token];
+                    const colons = arena.stringCodeAt(id, 1) === 0x3a ? 2 : 1;
+                    if (!(arena.stringCodeAt(id, colons) === 0x2d && arena.stringCodeAt(id, colons + 1) === 0x2d)) {
+                        canonicalIdent(arena, token);
+                    }
+                }
+            }
+            else if (type === exports.EnumToken.IdenTokenType || isFunctionType(type)) {
+                let canonical;
+                if (names === 3 /* CanonicalNames.Selector */) {
+                    canonical = false;
+                }
+                else if (isFunctionType(type)) {
+                    // the function names are canonical when they are tokenized
+                    canonical = false;
+                }
+                else if (names === 2 /* CanonicalNames.All */) {
+                    canonical = true;
+                }
+                else {
+                    let next = i + 1;
+                    while (next < tokens.length &&
+                        (arena.dataTypes[tokens[next]] === exports.EnumToken.WhitespaceTokenType ||
+                            arena.dataTypes[tokens[next]] === exports.EnumToken.CommentTokenType)) {
+                        next++;
+                    }
+                    let previous = i - 1;
+                    while (previous >= 0 &&
+                        (arena.dataTypes[tokens[previous]] === exports.EnumToken.WhitespaceTokenType ||
+                            arena.dataTypes[tokens[previous]] === exports.EnumToken.CommentTokenType)) {
+                        previous--;
+                    }
+                    // the name of a feature or a property: `(MIN-WIDTH: 1px)`, the colon may be merged with the value. the
+                    // name of a range: `(WIDTH > 1px)`, `(1px < WIDTH)`
+                    canonical =
+                        (next < tokens.length &&
+                            (arena.dataTypes[tokens[next]] === exports.EnumToken.ColonTokenType ||
+                                isPseudoType(arena.dataTypes[tokens[next]]) ||
+                                isComparison(arena, tokens[next]))) ||
+                            (previous >= 0 && isComparison(arena, tokens[previous])) ||
+                            arena.stringEqualsIgnoreCase(arena.stringValue[token], "and") ||
+                            arena.stringEqualsIgnoreCase(arena.stringValue[token], "or") ||
+                            arena.stringEqualsIgnoreCase(arena.stringValue[token], "not");
+                }
+                if (canonical) {
+                    canonicalIdent(arena, token);
+                }
+            }
+            if (arena.firstToken[token] !== 0) {
+                const children = [];
+                for (let child = arena.firstToken[token]; child !== 0; child = arena.nextSibling[child]) {
+                    children.push(child);
+                }
+                canonicalPrelude(arena, children, names === 3 /* CanonicalNames.Selector */ ||
+                    (isFunctionType(type) && arena.stringEqualsIgnoreCase(arena.stringValue[token], "selector"))
+                    ? 3 /* CanonicalNames.Selector */
+                    : names);
+            }
+        }
+    }
+    /**
+     * true if a token is a pseudo-class, a pseudo-element or a pseudo-class function
+     * @param type
+     */
+    function isPseudoType(type) {
+        return (type === exports.EnumToken.PseudoClassTokenType ||
+            type === exports.EnumToken.PseudoElementTokenType ||
+            type === exports.EnumToken.PseudoClassFuncTokenType);
+    }
+    /**
+     * the value of a token in lowercase, rendered from its value: see {@link EnumAstNodeStatus.SourceText}
+     * @param arena
+     * @param token
+     */
+    function canonicalIdent(arena, token) {
+        const id = arena.stringValue[token];
+        const lower = arena.lowerStringId(id);
+        if (lower !== id) {
+            arena.stringValue[token] = lower;
+            arena.flags[token] &= ~exports.EnumAstNodeStatus.SourceText;
+        }
+    }
+    /**
+     * the text of a selector whose pseudo-class and pseudo-element names are in their canonical spelling: the names are
+     * case-insensitive and the known names are in lowercase, `a:HOVER::BEFORE` is `a:hover::before`. the strings, the
+     * escape sequences (`.md\\:HOVER`) and the custom names (`:--Name`) are kept. the text itself when nothing changes
+     * @param text
+     */
+    function canonicalPseudoNames(text) {
+        let result = null;
+        let last = 0;
+        for (let i = 0; i < text.length; i++) {
+            const code = text.charCodeAt(i);
+            if (code === 0x5c) {
+                // an escape sequence: the next code unit is not a colon
+                i++;
+            }
+            else if (code === 0x22 || code === 0x27) {
+                // a string: `[title=":HOVER"]`
+                i++;
+                while (i < text.length && text.charCodeAt(i) !== code) {
+                    if (text.charCodeAt(i) === 0x5c) {
+                        i++;
+                    }
+                    i++;
+                }
+            }
+            else if (code === 0x5d) {
+                // the modifier of an attribute selector: `[a=b I]` is `[a=b i]`
+                let k = i - 1;
+                while (k > 0 && isWhiteSpace$1(text.charCodeAt(k))) {
+                    k--;
+                }
+                const flag = text.charCodeAt(k);
+                if ((flag === 0x49 || flag === 0x53) && k > 0 && isWhiteSpace$1(text.charCodeAt(k - 1))) {
+                    result = (result ?? "") + text.slice(last, k) + String.fromCharCode(flag + 0x20);
+                    last = k + 1;
+                }
+            }
+            else if (code === 0x3a) {
+                let start = i + 1;
+                if (text.charCodeAt(start) === 0x3a) {
+                    start++;
+                }
+                // `:--name`: a custom selector keeps its case
+                if (text.charCodeAt(start) === 0x2d && text.charCodeAt(start + 1) === 0x2d) {
+                    i = start + 1;
+                    continue;
+                }
+                let end = start;
+                let upper = false;
+                for (; end < text.length; end++) {
+                    const c = text.charCodeAt(end);
+                    if (c >= 0x41 && c <= 0x5a) {
+                        upper = true;
+                    }
+                    else if (!((c >= 0x61 && c <= 0x7a) || (c >= 0x30 && c <= 0x39) || c === 0x2d || c === 0x5f)) {
+                        break;
+                    }
+                }
+                // a name with an escape sequence or a non ascii code unit is kept
+                if (upper && text.charCodeAt(end) !== 0x5c && !(text.charCodeAt(end) > 0x7f)) {
+                    result = (result ?? "") + text.slice(last, start) + text.slice(start, end).toLowerCase();
+                    last = end;
+                }
+                // the an+b expression of `:nth-child()` and `of`: `:nth-child(2N+1 OF .a)` is `:nth-child(2n+1 of .a)`
+                if (text.charCodeAt(end) === 0x28 && /^nth-/i.test(text.slice(start, start + 4))) {
+                    let close = end + 1;
+                    while (close < text.length && text.charCodeAt(close) !== 0x29) {
+                        close++;
+                    }
+                    const args = text.slice(end + 1, close);
+                    const of = /\sof\s/i.exec(args);
+                    const anb = of === null ? args : args.slice(0, of.index + of[0].length);
+                    if (anb !== anb.toLowerCase()) {
+                        result = (result ?? "") + text.slice(last, end + 1) + anb.toLowerCase();
+                        last = end + 1 + anb.length;
+                    }
+                    i = end + anb.length;
+                    continue;
+                }
+                i = end - 1;
+            }
+        }
+        return result === null ? text : result + text.slice(last);
     }
     /**
      * the url of an `@import` is written as a string: `@import url(a.css)` is `@import "a.css"`. a url token is written
@@ -69869,6 +70715,12 @@
                     // `r\\65 d` is `red`
                     if (tokenizer.escaped) {
                         decodeToken(arena, item);
+                    }
+                    // the function names are case-insensitive: a function that is not known (`FORMAT(`) is rendered in
+                    // lowercase, the known functions have their canonical spelling (`SCALEX(` is `scaleX(`). a custom
+                    // function (`--Name(`) keeps its case
+                    if (tokenizer.typ === exports.EnumToken.FunctionTokenDefType) {
+                        arena.stringValue[item] = arena.lowerStringId(arena.stringValue[item]);
                     }
                 }
                 if (tokenizer.kin != null) {
@@ -70789,6 +71641,8 @@
      * @private
      */
     function doParseSync(tokenizer, options = {}) {
+        // the options of the caller: the settings of the skip modes do not replace them, see applySkipModeOptions()
+        const given = options;
         options = {
             ...parserDefaults,
             ...(parseMode(options) === exports.ParseMode.FAST ? fastModeOptions : null),
@@ -70797,7 +71651,8 @@
         options.validation = !!options.validation;
         // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
         const deprecations = resolveFeatures(options);
-        // the skip modes: no validation, no minification. a visitor parses what it visits, see skipFlags()
+        // the skip modes: no validation, no minification unless the options are given. a visitor does not parse anything,
+        // see skipFlags()
         if (parseMode(options) & exports.ParseMode.WHITE_SPACE) {
             // the imports are not resolved: the preludes are not parsed
             if (options.resolveImport) {
@@ -70806,7 +71661,8 @@
                     message: "option 'resolveImport' is not supported in ParseMode.WHITE_SPACE: the imports are not resolved",
                 });
             }
-            applySkipModeOptions(options);
+            applySkipModeOptions(options, given);
+            options.resolveImport = false;
             options.skip = skipFlags(parseMode(options), options);
         }
         // the validation trace, see Features.TRACE_VALIDATION
@@ -70825,7 +71681,7 @@
         let errorStart = errors.length;
         let invalidStart = 0;
         // nested parses share the arena of the parent
-        const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS))));
+        const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === SKIP_ALL)));
         // the comments that the raw strings keep when they are read
         if (options.skip) {
             arena.setRawComments(!!options.preserveLicense, options.removeComments !== false);
@@ -70901,7 +71757,7 @@
                 const end = tokenizer.streamLength;
                 // the line starts are recorded when they are read: the errors of the statements are located
                 tokenizer.finish();
-                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, end, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS)
+                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, end, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === SKIP_ALL
                     ? null
                     : rawStatementParser(arena, tokenizer, sourceIndex, options, errors, inputStats, invalidNodes, imports));
                 inputStats.bytesIn = tokenizer.bytesIn;
@@ -71863,6 +72719,8 @@
      * @private
      */
     async function doParse(iter, options = {}) {
+        // the options of the caller: the settings of the skip modes do not replace them, see applySkipModeOptions()
+        const given = options;
         options = {
             src: "",
             sourcemap: false,
@@ -71881,7 +72739,8 @@
         options.validation = !!options.validation;
         // the deprecated syntax lowering options set the flags of features, a warning is reported for each of them
         const deprecations = resolveFeatures(options);
-        // the skip modes: no validation, no minification. a visitor parses what it visits, see skipFlags()
+        // the skip modes: no validation, no minification unless the options are given. a visitor does not parse anything,
+        // see skipFlags()
         if (parseMode(options) & exports.ParseMode.WHITE_SPACE) {
             // the imports are not resolved: the preludes are not parsed
             if (options.resolveImport) {
@@ -71890,7 +72749,8 @@
                     message: "option 'resolveImport' is not supported in ParseMode.WHITE_SPACE: the imports are not resolved",
                 });
             }
-            applySkipModeOptions(options);
+            applySkipModeOptions(options, given);
+            options.resolveImport = false;
             options.skip = skipFlags(parseMode(options), options);
         }
         // the validation trace, see Features.TRACE_VALIDATION
@@ -71916,7 +72776,7 @@
             return Promise.reject(options.signal.reason);
         }
         // nested parses share the arena of the parent
-        const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS))));
+        const arena = options.arena ?? (options.arena = new AstArena(arenaCapacity(tokenizer, options.skip === SKIP_ALL)));
         // the comments that the raw strings keep when they are read
         if (options.skip) {
             arena.setRawComments(!!options.preserveLicense, options.removeComments !== false);
@@ -71999,7 +72859,7 @@
                 const end = tokenizer.streamLength;
                 // the line starts are recorded when they are read: the errors of the statements are located
                 tokenizer.finish();
-                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, end, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === (SKIP_VALUES | SKIP_PRELUDES_AND_SELECTORS)
+                inputStats.nodesCount += parseRawInput(arena, sourceIndex, start, end, ast, !!options.preserveLicense, options.removeComments !== false, options.skip, options.skip === SKIP_ALL
                     ? null
                     : rawStatementParser(arena, tokenizer, sourceIndex, options, errors, inputStats, invalidNodes, imports));
                 inputStats.bytesIn = tokenizer.bytesIn;
@@ -73375,10 +74235,15 @@
                 const first = tokens[0];
                 const last = tokens[tokens.length - 1];
                 const node = parseSelector(arena, tokens, context, options, errors);
-                // the skip modes: the selector is rendered as it is written, the whitespace is trimmed. the languages of
-                // `:lang()` are normalized
+                // the skip modes: the selector is rendered as it is written, the whitespace is trimmed. the names of the
+                // pseudo-classes and the pseudo-elements are canonical, the languages of `:lang()` are normalized
                 if (parseMode(options) & exports.ParseMode.WHITE_SPACE) {
-                    arena.name[node] = withNormalizedLanguages(arena, arena.tokens(node), rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR));
+                    const raw = rawString(arena, arena.getSourceId(first), arena.getSpanStart(first), arena.getSpanEnd(last), RAW_SELECTOR);
+                    arena.name[node] =
+                        arena.dataTypes[node] === exports.EnumToken.KeyframesRuleNodeType
+                            ? // the keyframe selectors are keywords and percentages: `FROM` is `from`
+                                arena.lowerStringId(arena.internString(arena.resolveString(raw)))
+                            : withNormalizedLanguages(arena, arena.tokens(node), raw);
                 }
                 appendNode(arena, context, node);
                 trackInvalidNode(arena, node, stats, invalidNodes);
@@ -74011,6 +74876,16 @@
             const tokens = parseTokens(arena, stream, { parseColor: false });
             if (atRuleName === "import") {
                 importUrlAsString(arena, tokens);
+                canonicalImport(arena, tokens);
+            }
+            else if (atRuleName === "media" || atRuleName === "custom-media") {
+                canonicalPrelude(arena, tokens, 2 /* CanonicalNames.All */);
+            }
+            else if (atRuleName === "container") {
+                canonicalPrelude(arena, tokens, 1 /* CanonicalNames.Container */);
+            }
+            else if (atRuleName === "supports") {
+                canonicalPrelude(arena, tokens, 0 /* CanonicalNames.Features */);
             }
             return createAtRuleNode(arena, atRule, atRuleName === "keyframes" ? exports.EnumToken.KeyframesAtRuleNodeType : exports.EnumToken.AtRuleNodeType, tokens, 
             // the prelude is not validated
@@ -75078,7 +75953,8 @@
             validation: false,
             lenient: true,
             mode: settings.mode,
-            features: exports.Features.DEFAULT,
+            // the features of the parse of the arena in ParseMode.WHITE_SPACE: the parse features, the features given
+            features: settings.mode === exports.ParseMode.WHITE_SPACE ? settings.features : exports.Features.DEFAULT,
             parseColor: options.parseColor ?? settings.parseColor,
             arena,
             source,
@@ -75231,7 +76107,7 @@
             if (atRule) {
                 arena.stringValue[node] = arena.stringValue[parsed];
             }
-            // like the values of ParseMode.WHITE_SPACE that a visitor parses: `!important` is a token of the value, written as it is in the source
+            // like the raw values that validateSyntax() parses: `!important` is a token of the value, written as it is in the source
             arena.flags[node] =
                 (arena.flags[node] & ~exports.EnumAstNodeStatus.Raw) |
                     (arena.flags[parsed] & (exports.EnumAstNodeStatus.ImportantDeclaration | exports.EnumAstNodeStatus.SourceText));
@@ -75640,27 +76516,6 @@
         }
     }
     /**
-     * the compiled definition of a syntax that is a single declaration, type or function (`<'border'>`, `<color>`,
-     * `<rgb()>`), null for another syntax
-     * @param syntax
-     */
-    function definitionKey(syntax) {
-        const declaration = syntax.match(/^\s*<'([\w-]+)'>\s*$/);
-        if (declaration !== null) {
-            return "declarations/" + lowercase(declaration[1]);
-        }
-        const type = syntax.match(/^\s*<([\w-]+(?:\(\))?)>\s*$/);
-        if (type === null) {
-            return null;
-        }
-        for (const group of ["syntaxes/", "types/"]) {
-            if (compiledMatcher(group + type[1]) !== null) {
-                return group + type[1];
-            }
-        }
-        return null;
-    }
-    /**
      * the source file of the tokens of an arena: the errors are located in it
      * @param arena
      * @param id
@@ -75720,10 +76575,15 @@
      * @param options
      */
     function match(arena, syntax, key, syntaxes, tokens, options) {
-        const result = matchAllSyntaxes(arena, syntaxes, createValidationContext(arena, tokens), options);
+        key ??= syntax === null ? null : definitionKey(syntax);
+        // the compiled matcher of the definition first, the interpreter when it does not accept the value: a value that
+        // matches a user syntax (see addUserSyntax()), a substitution function, a syntax that is not compiled
+        const result = key !== null && matchCompiledDefinition(arena, key, syntaxes, tokens, options)
+            ? null
+            : matchAllSyntaxes(arena, syntaxes, createValidationContext(arena, tokens), options);
+        const valid = result === null || result.success;
         let trace = null;
-        if (result.success && options.traceValidation === true) {
-            key ??= syntax === null ? null : definitionKey(syntax);
+        if (valid && options.traceValidation === true) {
             if (key !== null) {
                 const shared = traceValid(arena, key, tokens, options);
                 trace = shared === null ? null : resolveTrace(arena, tokens, shared, null);
@@ -75746,8 +76606,8 @@
             }
         }
         return {
-            valid: result.success,
-            errors: result.success ? [] : result.errors,
+            valid,
+            errors: result === null || result.success ? [] : result.errors,
             arena,
             tokens,
             trace,
@@ -77247,8 +78107,8 @@
             validateSyncArguments(options);
         }
         // the options of the caller are not modified: they may be reused
-        // the fast mode sets the default value of minify (see fastModeOptions)
-        options = { ...(parseMode(options) === exports.ParseMode.FAST ? null : { minify: true }), ...options };
+        // the fast mode and the white space mode set the default value of minify (see fastModeOptions, skipModeOptions)
+        options = { ...(parseMode(options) === exports.ParseMode.DEFAULT ? { minify: true } : null), ...options };
         const startTime = performance.now();
         const parseResult = parseSyncInput(stream, options);
         let mapping = null;
@@ -77417,8 +78277,8 @@
                 [stream, options.inputs] = splitInputs(input, options.src);
             }
         }
-        // the fast mode sets the default value of minify (see fastModeOptions)
-        options = { ...(parseMode(options) === exports.ParseMode.FAST ? null : { minify: true }), ...options };
+        // the fast mode and the white space mode set the default value of minify (see fastModeOptions, skipModeOptions)
+        options = { ...(parseMode(options) === exports.ParseMode.DEFAULT ? { minify: true } : null), ...options };
         const startTime = performance.now();
         return parseInput(stream, options).then(async (parseResult) => {
             // the file of the input source map is loaded here, the other input source maps are read by render()

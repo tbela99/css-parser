@@ -65,8 +65,10 @@ With `resolveImport`, the stylesheets of the `@import` rules are loaded and incl
 
 The `mode` option chooses what is parsed (see [Parsing modes](./performance.md#parsing-modes)). `ParseMode.WHITE_SPACE` scans the CSS without
 the tokenizer: the values, the selectors and the preludes are raw nodes, their whitespace trimmed.
-A visitor tokenizes only the parts it visits, without validation: the values for a `Value` handler, the values, the
-selectors and the preludes for a token handler. The custom properties stay raw.
+A visitor does not parse what it visits: its handlers receive the raw nodes and the raw tokens (a raw value is one
+`Literal` token), and `validateSyntax(arena, id)` parses a raw node on demand. The parse features parse a part into
+tokens of their real type, without validation: `Features.PARSE_AT_RULE_PRELUDES`, `Features.PARSE_SELECTORS`,
+`Features.PARSE_VALUES` and `Features.PARSE_CUSTOM_PROPERTIES`.
 
 ## Transform the tree
 

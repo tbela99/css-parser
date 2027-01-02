@@ -38,27 +38,19 @@ function caseMode(label) {
 }
 
 /**
- * the label of a case of a suite and its mode: `parseSync(), white space mode` is `parseSync()` in white space mode. a
- * case is in the default mode when the suite has the same case in another mode
+ * the label of a case of a suite and its mode: `parseSync(), white space mode` is `parseSync()` in white space mode, a
+ * case without a mode suffix is in the default mode
  * @param label the label of the case
- * @param labels the labels of the cases of the suite
  */
-function caseLabel(label, labels) {
+function caseLabel(label) {
     const mode = caseMode(label);
 
-    if (mode != null) {
-        return `${escape(mode.name)}${modeBadge(mode.mode)}`;
-    }
-
-    return `${escape(label)}${Object.values(modeSuffixes).some((suffix) => labels.includes(label + suffix)) ? modeBadge("default") : ""}`;
+    return mode == null ? `${escape(label)}${modeBadge("default")}` : `${escape(mode.name)}${modeBadge(mode.mode)}`;
 }
 
-// the time a visitor or a walk adds to the parse, relative to the parse of the same mode: the case without a visitor of
-// the visitors suite, the parse without a walk of the walkers suite (the walks of a parsed arena have no baseline)
-const baselines = {
-    visitors: (label) => "no visitor" + (caseMode(label)?.suffix ?? ""),
-    walkers: (label) => (label.startsWith("parseSync(), ") ? "parseSync()" + (caseMode(label)?.suffix ?? "") : null),
-};
+// the time a visitor adds to the parse, relative to the case without a visitor of the same mode. the walkers walk an
+// arena parsed before the measure: they have no baseline
+const baselines = { visitors: (label) => "no visitor" + (caseMode(label)?.suffix ?? "") };
 
 /**
  * the times of the baseline of a case (see {@link baselines}), null for the other suites, for the cases without a
@@ -128,7 +120,7 @@ export function apiSection(file = "api-results.json") {
 <table>
   <thead><tr><th scope="col">Case${sortButton(0, "name")}</th>${builds.map((build, index) => `<th scope="col">${escape(name(build))}${sortButton(index + 1, "time", index === 0)}</th>`).join("")}</tr></thead>
   <tbody>
-${cases.toSorted((a, b) => byTime(a.times[reference], b.times[reference])).map(({ label, times }) => `    <tr><th scope="row">${caseLabel(label, cases.map((entry) => entry.label))}</th>${builds.map((build) => cell(times, build, reference, baselineTimes(suite, cases, label))).join("")}</tr>`).join("\n")}
+${cases.toSorted((a, b) => byTime(a.times[reference], b.times[reference])).map(({ label, times }) => `    <tr><th scope="row">${caseLabel(label)}</th>${builds.map((build) => cell(times, build, reference, baselineTimes(suite, cases, label))).join("")}</tr>`).join("\n")}
   </tbody>
 </table>
 </div>`,
@@ -209,12 +201,12 @@ export function suitesByFile(file) {
             const rows = cases
                 .map(({ label }) => {
                     const { perFile, total } = timesOf(label);
-                    // the times of the baseline of the case: the parse of the same mode, see baselines
+                    // the times of the baseline of the case: the case without a visitor of the same mode, see baselines
                     const baseline = baselineTimes(suite, cases, label) == null ? null : timesOf(baselines[suite](label));
 
                     return {
                         time: total[reference],
-                        html: `    <tr><th scope="row">${caseLabel(label, cases.map((entry) => entry.label))}</th>${buildsCell(total, true, baseline?.total)}${perFile.map((times, index) => buildsCell(times, false, baseline?.perFile[index])).join("")}</tr>`,
+                        html: `    <tr><th scope="row">${caseLabel(label)}</th>${buildsCell(total, true, baseline?.total)}${perFile.map((times, index) => buildsCell(times, false, baseline?.perFile[index])).join("")}</tr>`,
                     };
                 })
                 // the fastest total of the reference build first

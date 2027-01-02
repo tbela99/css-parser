@@ -6,7 +6,7 @@
 	License: MIT
  */
 import { TokenField } from '../../ast/arena.js';
-import { ParseMode, EnumToken } from '../../ast/types.js';
+import { ParseMode, EnumToken, EnumAstNodeStatus } from '../../ast/types.js';
 import { parseMode } from '../feature-options.js';
 import { isFunctionType } from '../../syntax/constants.js';
 import { getMFInfo } from '../../validation/match.js';
@@ -537,5 +537,24 @@ function minifyMediaQuery(arena, tokens) {
     }
     return result === query ? tokens : [list[0], arena.createToken(EnumToken.WhitespaceTokenType), result];
 }
+/**
+ * the canonical spelling of the name of a media feature or a container feature: the names are case-insensitive,
+ * `(MIN-WIDTH: 1px)` is `(min-width: 1px)`. a custom name (`--Name`) and a token that is not an identifier are kept. in
+ * {@link ParseMode.WHITE_SPACE}, the name is rendered from its value, see {@link EnumAstNodeStatus.SourceText}
+ * @param arena
+ * @param token
+ * @internal
+ */
+function canonicalFeatureName(arena, token) {
+    if (arena.dataTypes[token] !== EnumToken.IdenTokenType) {
+        return;
+    }
+    const id = arena.stringValue[token];
+    const lower = arena.lowerStringId(id);
+    if (lower !== id) {
+        arena.stringValue[token] = lower;
+        arena.flags[token] &= ~EnumAstNodeStatus.SourceText;
+    }
+}
 
-export { minifyConditionFunction, minifyConditionList };
+export { canonicalFeatureName, minifyConditionFunction, minifyConditionList };

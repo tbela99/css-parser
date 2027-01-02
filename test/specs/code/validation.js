@@ -634,13 +634,54 @@ html, body, div, span, applet, object, iframe,
             );
         });
 
+        it("a declaration that is not a descriptor is not allowed in an at-rule whose declarations are its descriptors", async function () {
+            // `color` exists, it is not allowed in @font-face: it is dropped, with or without the validation. `foo` is
+            // unknown. the properties are allowed in @page (a <declaration-rule-list>)
+            for (const options of [{}, { validation: true }, { validation: true, lenient: false }]) {
+                const result = await transform("@font-face{font-family:a;color:red;src:url(a.woff)}", { beautify: false, ...options });
+
+                expect(result.code).equals("@font-face{font-family:a;src:url(a.woff)}");
+                expect(result.errors.map((error) => error.message)).deep.equals(["<declaration> not allowed in @font-face"]);
+                expect((await transform("@page{margin:1cm;size:A4}", { beautify: false, ...options })).code).equals("@page{margin:1cm;size:A4}");
+                expect((await transform("@position-try --a{position-area:top;top:0}", { beautify: false, ...options })).code).equals(
+                    "@position-try --a{position-area:top;top:0}",
+                );
+            }
+
+            // a descriptor of another at-rule exists: it is not a declaration of the declarations group
+            const descriptor = await transform("@counter-style x{system:cyclic;font-display:swap;symbols:\"*\"}", { beautify: false });
+
+            expect(descriptor.code).equals('@counter-style x{system:cyclic;symbols:"*"}');
+            expect(descriptor.errors.map((error) => error.message)).deep.equals(["<declaration> not allowed in @counter-style"]);
+
+            const unknown = await transform("@font-face{font-family:a;foo:bar}", { beautify: false, validation: true, lenient: false });
+
+            expect(unknown.errors.map((error) => error.message)).deep.equals(["unknown declaration"]);
+        });
+
+        it("none is a keyword only when the syntax lists it", async function () {
+            // an identifier: `font-family`, `grid-row-start`. a keyword: `transition-property`, `counter-reset`
+            for (const [css, errors] of [
+                ["a{font-family:none}", 0],
+                ["a{grid-row-start:none}", 0],
+                ["a{transition-property:none}", 0],
+                ["a{transition-property:none,a}", 1],
+                ["a{counter-reset:none 1}", 1],
+            ]) {
+                const result = await transform(css, { validation: true, beautify: false });
+
+                expect(result.errors.length, css).equals(errors);
+            }
+        });
+
         it("file validation #21", function () {
             const url = new URL(dirname(import.meta.url) + "/../../files/css/full.css");
             return transform(
                 `@import '${url.pathname.replace(root.pathname, "")}';
 `,
                 { validation: true, resolveImport: true },
-            ).then((result) => expect(result.errors.length).equals(6));
+                // `grid-row-start: none` is valid: `none` is an identifier, <grid-line> does not list it
+            ).then((result) => expect(result.errors.length).equals(1));
         });
 
         it("file validation #22", function () {
@@ -1403,7 +1444,7 @@ html, body, div, span, applet, object, iframe,
             [
                 "a:HOVER,a::before,a:before,a:nth-child(2n+1){color:red}",
                 { lenient: false },
-                "a{&:HOVER,&:before,&:nth-child(odd){color:red}}",
+                "a{&:hover,&:before,&:nth-child(odd){color:red}}",
                 [],
             ],
             ["p::-moz-selection{color:red}", { lenient: false }, "p::-moz-selection{color:red}", []],

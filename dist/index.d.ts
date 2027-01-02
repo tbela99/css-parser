@@ -1124,9 +1124,11 @@ declare enum ParseMode {
      * not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are `false`.
      * the unparsed nodes have {@link EnumAstNodeStatus.Raw} and {@link EnumAstNodeStatus.Unvalidated}.
      *
-     * a visitor parses what it visits: the values with a `Value` handler, the values, the selectors and the preludes
-     * with a token handler, `All` or a function visitor. the values of the custom properties are not parsed. the node
-     * handlers (`Declaration`, `Rule`, `AtRule`, ...) receive raw nodes, parsed on demand with `validateSyntax()`
+     * a visitor does not parse anything: the handlers receive the raw nodes and the raw tokens (a raw value is one
+     * `Literal` token), a raw node is parsed on demand with `validateSyntax()`. the parse features parse their part
+     * into tokens, without validation: {@link Features.PARSE_AT_RULE_PRELUDES}, {@link Features.PARSE_SELECTORS},
+     * {@link Features.PARSE_VALUES}, {@link Features.PARSE_CUSTOM_PROPERTIES}:
+     * `{mode: ParseMode.WHITE_SPACE, features: Features.DEFAULT | Features.PARSE_VALUES}`
      */
     WHITE_SPACE = 3,
     /**
@@ -1267,6 +1269,27 @@ declare enum Features {
      * {@link DEFAULT} and {@link ALL}
      */
     TRACE_VALIDATION = 65536,
+    /**
+     * {@link ParseMode.WHITE_SPACE}: parse the preludes of the at-rules into tokens, without validation. they are raw
+     * text without the flag. the other modes ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+     */
+    PARSE_AT_RULE_PRELUDES = 131072,
+    /**
+     * {@link ParseMode.WHITE_SPACE}: parse the selectors of the rules into tokens, without validation. they are raw text
+     * without the flag. the other modes ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+     */
+    PARSE_SELECTORS = 262144,
+    /**
+     * {@link ParseMode.WHITE_SPACE}: parse the values of the declarations into tokens, without validation, the custom
+     * properties excepted (see {@link PARSE_CUSTOM_PROPERTIES}). they are raw text without the flag. the other modes
+     * ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+     */
+    PARSE_VALUES = 524288,
+    /**
+     * {@link ParseMode.WHITE_SPACE}: parse the values of the custom properties into tokens, without validation. they are
+     * raw text without the flag. the other modes ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+     */
+    PARSE_CUSTOM_PROPERTIES = 1048576,
     /**
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
      * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},
@@ -11169,7 +11192,7 @@ export declare interface ParserSyncOptions
     traceValidation?: boolean;
     /**
      * the skip flags of {@link mode} that apply (see {@link ParseMode.WHITE_SPACE} and `skipFlags()`): set by the
-     * parser, without the flags that the visitor cancels, 0 when css modules or the validation need the parsed css
+     * parser, 0 when css modules or the validation need the parsed css
      *
      * @internal
      */
@@ -11507,8 +11530,8 @@ export declare interface RenderOptions {
      * Convert color to the specified color space. 'true' will convert to HEX. the hdr colors (`jzazbz()`, `jzczhz()`,
      * `ictcp()`, `color(rec2100-pq …)`, …) are converted to {@link ColorType.XYZ_D65} and to the hdr color spaces only:
      * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}. defaults to `false`
-     * with {@link ParseMode.WHITE_SPACE}: the colors of the values that a visitor parses are converted on request, the
-     * colors in `@supports` and `supports()` are not
+     * with {@link ParseMode.WHITE_SPACE}: the colors of the raw nodes that `validateSyntax()` parses are converted on
+     * request, the colors in `@supports` and `supports()` are not
      */
     convertColor?: boolean | ColorType;
     /**

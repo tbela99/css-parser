@@ -6,11 +6,10 @@ import { AstArena } from "../ast/arena.ts";
 import { EnumToken, Features } from "../ast/types.ts";
 import { parseTextStatements, type ParsedTextStatements } from "../parser/parse.ts";
 import { SourceFile } from "../parser/source.ts";
-import { lowercase } from "../parser/utils/text.ts";
-import { compiledMatcher, traceValid } from "../validation/compiled/runtime.ts";
+import { definitionKey, traceValid } from "../validation/compiled/runtime.ts";
 import { resolveTrace } from "../validation/trace.ts";
 import type { ValidationTrace } from "../validation/trace.ts";
-import { createValidationContext, matchAllSyntaxes } from "../validation/match.ts";
+import { createValidationContext, matchAllSyntaxes, matchCompiledDefinition } from "../validation/match.ts";
 import { hasSyntax, isDefined } from "../validation/config.ts";
 import { ValidationSyntaxGroupEnum, ValidationTokenEnum } from "../validation/parser/typedef.ts";
 import { parseSyntax } from "../validation/parser/parse.ts";
@@ -71,33 +70,6 @@ function checkReferences(tokens: unknown[]): void {
             }
         }
     }
-}
-
-/**
- * the compiled definition of a syntax that is a single declaration, type or function (`<'border'>`, `<color>`,
- * `<rgb()>`), null for another syntax
- * @param syntax
- */
-export function definitionKey(syntax: string): string | null {
-    const declaration: RegExpMatchArray | null = syntax.match(/^\s*<'([\w-]+)'>\s*$/);
-
-    if (declaration !== null) {
-        return "declarations/" + lowercase(declaration[1]);
-    }
-
-    const type: RegExpMatchArray | null = syntax.match(/^\s*<([\w-]+(?:\(\))?)>\s*$/);
-
-    if (type === null) {
-        return null;
-    }
-
-    for (const group of ["syntaxes/", "types/"]) {
-        if (compiledMatcher(group + type[1]) !== null) {
-            return group + type[1];
-        }
-    }
-
-    return null;
 }
 
 /**
@@ -172,11 +144,18 @@ export function match(
     tokens: Token[],
     options: ParserOptions,
 ): MatchResult {
-    const result: ValidationMatch = matchAllSyntaxes(arena, syntaxes, createValidationContext(arena, tokens), options);
+    key ??= syntax === null ? null : definitionKey(syntax);
+
+    // the compiled matcher of the definition first, the interpreter when it does not accept the value: a value that
+    // matches a user syntax (see addUserSyntax()), a substitution function, a syntax that is not compiled
+    const result: ValidationMatch | null =
+        key !== null && matchCompiledDefinition(arena, key, syntaxes, tokens, options)
+            ? null
+            : matchAllSyntaxes(arena, syntaxes, createValidationContext(arena, tokens), options);
+    const valid: boolean = result === null || result.success;
     let trace: ValidationTraceEntry[] | null = null;
 
-    if (result.success && options.traceValidation === true) {
-        key ??= syntax === null ? null : definitionKey(syntax);
+    if (valid && options.traceValidation === true) {
 
         if (key !== null) {
             const shared: ValidationTrace | null = traceValid(arena, key, tokens, options);
@@ -207,8 +186,8 @@ export function match(
     }
 
     return {
-        valid: result.success,
-        errors: result.success ? [] : result.errors,
+        valid,
+        errors: result === null || result.success ? [] : result.errors,
         arena,
         tokens,
         trace,

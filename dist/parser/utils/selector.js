@@ -174,6 +174,18 @@ function parseSelector(arena, tokens, context, options, errors) {
         const parts = splitTokenList(arena, tokens);
         for (const part of parts) {
             trimArray(arena, part);
+            // the keywords of the keyframe selectors are case-insensitive, rendered in lowercase: `FROM`, `TO`,
+            // `ENTRY 10%`
+            for (const token of part) {
+                if (arena.dataTypes[token] === EnumToken.IdenTokenType) {
+                    const id = arena.stringValue[token];
+                    const lower = arena.lowerStringId(id);
+                    if (lower !== id) {
+                        arena.stringValue[token] = lower;
+                        arena.flags[token] &= ~EnumAstNodeStatus.SourceText;
+                    }
+                }
+            }
             if (options.minify) {
                 const filtered = part.filter((token) => arena.dataTypes[token] !== EnumToken.WhitespaceTokenType &&
                     arena.dataTypes[token] !== EnumToken.CommentTokenType);
@@ -280,7 +292,7 @@ function parseSelector(arena, tokens, context, options, errors) {
                 arena.dataTypes[next] === EnumToken.DashedIdenTokenType) {
                 arena.dataTypes[token] = EnumToken.PseudoElementTokenType;
                 // ":" + name, no string is created
-                arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), arena.stringValue[next]));
+                arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), pseudoNameId(arena, arena.stringValue[next])));
                 arena.spanLocation(token, token, next);
                 checkPseudo(token, false);
                 all[write++] = token;
@@ -289,7 +301,7 @@ function parseSelector(arena, tokens, context, options, errors) {
             }
             if (arena.dataTypes[next] === EnumToken.FunctionTokenDefType) {
                 // ":" + name, no string is created. `:name()` is a selector function: looked up once per name
-                arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), arena.stringValue[next]));
+                arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a), pseudoNameId(arena, arena.stringValue[next])));
                 // the arguments of a pseudo function that has no syntax are not validated: `:foo(1)`
                 arena.dataTypes[token] = EnumToken.PseudoClassFunctionTokenDefType;
                 arena.spanLocation(token, token, next);
@@ -302,14 +314,15 @@ function parseSelector(arena, tokens, context, options, errors) {
         if (arena.dataTypes[token] === EnumToken.DoubleColonTokenType) {
             const next = tokens[read + 1];
             if (arena.dataTypes[next] === EnumToken.IdenTokenType) {
+                const name = pseudoNameId(arena, arena.stringValue[next]);
                 arena.dataTypes[token] = EnumToken.PseudoClassTokenType;
                 // ":" + name for the pseudo elements with a single colon syntax, "::" + name otherwise. no string is
                 // created
                 pseudoBuilder.reset().appendCode(0x3a);
-                if (!isSingleColonPseudoElement(arena, arena.stringValue[next])) {
+                if (!isSingleColonPseudoElement(arena, name)) {
                     pseudoBuilder.appendCode(0x3a);
                 }
-                arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder, arena.stringValue[next]));
+                arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder, name));
                 arena.spanLocation(token, token, next);
                 checkPseudo(token, false);
                 all[write++] = token;
@@ -318,7 +331,7 @@ function parseSelector(arena, tokens, context, options, errors) {
             }
             if (arena.dataTypes[next] === EnumToken.FunctionTokenDefType) {
                 // "::" + name, no string is created
-                arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a).appendCode(0x3a), arena.stringValue[next]));
+                arena.stringValue[token] = arena.internBuilder(arena.appendString(pseudoBuilder.reset().appendCode(0x3a).appendCode(0x3a), pseudoNameId(arena, arena.stringValue[next])));
                 // the arguments of a pseudo function that has no syntax are not validated: `::foo(1)`
                 arena.dataTypes[token] = EnumToken.PseudoClassFunctionTokenDefType;
                 arena.spanLocation(token, token, next);
@@ -595,9 +608,9 @@ function parseScopeSelector(arena, tokens, options, errors) {
         if (!isFunction && nextType !== EnumToken.IdenTokenType && nextType !== EnumToken.DashedIdenTokenType) {
             continue;
         }
-        const single = type === EnumToken.ColonTokenType ||
-            (!isFunction && isSingleColonPseudoElement(arena, arena.stringValue[next]));
-        arena.stringValue[token] = arena.internString((single ? ":" : "::") + arena.resolveString(arena.stringValue[next]));
+        const nameId = pseudoNameId(arena, arena.stringValue[next]);
+        const single = type === EnumToken.ColonTokenType || (!isFunction && isSingleColonPseudoElement(arena, nameId));
+        arena.stringValue[token] = arena.internString((single ? ":" : "::") + arena.resolveString(nameId));
         arena.dataTypes[token] = isFunction
             ? EnumToken.PseudoClassFunctionTokenDefType
             : type === EnumToken.ColonTokenType
@@ -674,6 +687,15 @@ function atRuleAcceptsRules(id) {
         }
     }
     return false;
+}
+/**
+ * id of the canonical spelling of a pseudo-class or a pseudo-element name, without the colons: the names are
+ * case-insensitive and the known names are in lowercase, `HOVER` is `hover`. a custom name (`--Name`) keeps its case
+ * @param arena
+ * @param id string id of the name
+ */
+function pseudoNameId(arena, id) {
+    return arena.stringCodeAt(id, 0) === 0x2d && arena.stringCodeAt(id, 1) === 0x2d ? id : arena.lowerStringId(id);
 }
 /**
  * true if ":" + the string is a pseudo element with a single colon syntax (`:before`). the string is not created
@@ -1069,4 +1091,4 @@ function renderSelector(arena, tokens) {
     return arena.internBuilder(selectorBuilder);
 }
 
-export { isKnownPseudo, minifyNthExpression, parseScopeSelector, parseSelector };
+export { isKnownPseudo, minifyNthExpression, parseScopeSelector, parseSelector, pseudoNameId };

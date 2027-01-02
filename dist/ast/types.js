@@ -1146,9 +1146,11 @@ var ParseMode;
      * not validated nor minified, `render()` does not minify: `minify`, `minifyValues` and `convertColor` are `false`.
      * the unparsed nodes have {@link EnumAstNodeStatus.Raw} and {@link EnumAstNodeStatus.Unvalidated}.
      *
-     * a visitor parses what it visits: the values with a `Value` handler, the values, the selectors and the preludes
-     * with a token handler, `All` or a function visitor. the values of the custom properties are not parsed. the node
-     * handlers (`Declaration`, `Rule`, `AtRule`, ...) receive raw nodes, parsed on demand with `validateSyntax()`
+     * a visitor does not parse anything: the handlers receive the raw nodes and the raw tokens (a raw value is one
+     * `Literal` token), a raw node is parsed on demand with `validateSyntax()`. the parse features parse their part
+     * into tokens, without validation: {@link Features.PARSE_AT_RULE_PRELUDES}, {@link Features.PARSE_SELECTORS},
+     * {@link Features.PARSE_VALUES}, {@link Features.PARSE_CUSTOM_PROPERTIES}:
+     * `{mode: ParseMode.WHITE_SPACE, features: Features.DEFAULT | Features.PARSE_VALUES}`
      */
     ParseMode[ParseMode["WHITE_SPACE"] = 3] = "WHITE_SPACE";
     /**
@@ -1293,6 +1295,27 @@ var Features;
      * {@link DEFAULT} and {@link ALL}
      */
     Features[Features["TRACE_VALIDATION"] = 65536] = "TRACE_VALIDATION";
+    /**
+     * {@link ParseMode.WHITE_SPACE}: parse the preludes of the at-rules into tokens, without validation. they are raw
+     * text without the flag. the other modes ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+     */
+    Features[Features["PARSE_AT_RULE_PRELUDES"] = 131072] = "PARSE_AT_RULE_PRELUDES";
+    /**
+     * {@link ParseMode.WHITE_SPACE}: parse the selectors of the rules into tokens, without validation. they are raw text
+     * without the flag. the other modes ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+     */
+    Features[Features["PARSE_SELECTORS"] = 262144] = "PARSE_SELECTORS";
+    /**
+     * {@link ParseMode.WHITE_SPACE}: parse the values of the declarations into tokens, without validation, the custom
+     * properties excepted (see {@link PARSE_CUSTOM_PROPERTIES}). they are raw text without the flag. the other modes
+     * ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+     */
+    Features[Features["PARSE_VALUES"] = 524288] = "PARSE_VALUES";
+    /**
+     * {@link ParseMode.WHITE_SPACE}: parse the values of the custom properties into tokens, without validation. they are
+     * raw text without the flag. the other modes ignore it. it is not set by {@link DEFAULT} and {@link ALL}
+     */
+    Features[Features["PARSE_CUSTOM_PROPERTIES"] = 1048576] = "PARSE_CUSTOM_PROPERTIES";
     /**
      * the default features: {@link COMPUTE_CALC_EXPRESSION}, {@link COMPUTE_SHORTHAND}, {@link COMPUTE_TRANSFORM},
      * {@link OPTIMIZE_SELECTORS}, {@link MINIFY_AST}, {@link REMOVE_EMPTY_RULES}, {@link REMOVE_CHARSET},

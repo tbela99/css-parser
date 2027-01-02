@@ -823,7 +823,7 @@ export declare interface ParserSyncOptions
     traceValidation?: boolean;
     /**
      * the skip flags of {@link mode} that apply (see {@link ParseMode.WHITE_SPACE} and `skipFlags()`): set by the
-     * parser, without the flags that the visitor cancels, 0 when css modules or the validation need the parsed css
+     * parser, 0 when css modules or the validation need the parsed css
      *
      * @internal
      */
@@ -1161,8 +1161,8 @@ export declare interface RenderOptions {
      * Convert color to the specified color space. 'true' will convert to HEX. the hdr colors (`jzazbz()`, `jzczhz()`,
      * `ictcp()`, `color(rec2100-pq …)`, …) are converted to {@link ColorType.XYZ_D65} and to the hdr color spaces only:
      * the other color spaces would clamp the values, see {@link ParserSyncOptions.features}. defaults to `false`
-     * with {@link ParseMode.WHITE_SPACE}: the colors of the values that a visitor parses are converted on request, the
-     * colors in `@supports` and `supports()` are not
+     * with {@link ParseMode.WHITE_SPACE}: the colors of the raw nodes that `validateSyntax()` parses are converted on
+     * request, the colors in `@supports` and `supports()` are not
      */
     convertColor?: boolean | ColorType;
     /**

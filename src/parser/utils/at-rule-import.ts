@@ -1,3 +1,4 @@
+import { canonicalFeatureName } from "./at-rule-condition.ts";
 import type { Token, ErrorDescription, ParserOptions } from "../../@types/index.d.ts";
 import type { AstArena } from "../../ast/arena.ts";
 import { EnumToken, ParseMode } from "../../ast/types.ts";
@@ -99,12 +100,14 @@ export function matchAtRuleImportSyntax(
     // layer | layer(<layer-name>)
     if (
         arena.dataTypes[stream[index]] === EnumToken.IdenTokenType &&
-        "layer".localeCompare(arena.resolveString(arena.stringValue[stream[index]])) === 0
+        arena.stringEqualsIgnoreCase(arena.stringValue[stream[index]], "layer")
     ) {
+        // the keyword is case-insensitive, rendered in lowercase: `LAYER`
+        canonicalFeatureName(arena, stream[index]);
         tokens.push(stream[index++]);
     } else if (
         isFunctionDefType(arena.dataTypes[stream[index]]) &&
-        "layer".localeCompare(arena.resolveString(arena.stringValue[stream[index]])) === 0
+        arena.stringEqualsIgnoreCase(arena.stringValue[stream[index]], "layer")
     ) {
         stack.push(stream[index]);
         tokens.push(stream[index++]);

@@ -221,14 +221,51 @@ let syntaxNodes = new WeakMap();
  */
 let nodeKeys = null;
 /**
- * the key of the definition of a parsed syntax (`declarations/width`, `types/color`), see scripts/compile-syntax.ts.
- * null if the syntax is not the syntax of a declaration, a type or a function (a descriptor, ...)
- * @param syntaxes a syntax returned by {@link getParsedSyntax}
+ * the key of the compiled descriptors (`descriptors/@font-face/font-display`, see scripts/compile-syntax.ts), by parsed
+ * descriptor syntax, see {@link getSyntaxRule}
+ */
+let descriptorKeys = new WeakMap();
+/**
+ * the name of the at-rules of the syntax file, by definition node, see {@link descriptorKey}
+ */
+let atRuleKeys = null;
+/**
+ * the key of the compiled syntax of a descriptor (`descriptors/@font-face/font-display`). null when the descriptor is
+ * not the descriptor of the syntax file: a user descriptor, a descriptor whose syntax is not the syntax of the file
+ * @param nodes the definition nodes of the at-rule: the node found, and the definition of the syntax file
+ * @param name the name of the descriptor
+ * @param syntax the syntax of the descriptor
+ */
+function descriptorKey(nodes, name, syntax) {
+    if (atRuleKeys === null) {
+        atRuleKeys = new Map();
+        for (const [key, value] of Object.entries(config.atRules ?? {})) {
+            atRuleKeys.set(value, key);
+        }
+    }
+    for (const node of nodes) {
+        const key = node === null ? undefined : atRuleKeys.get(node);
+        const descriptor = key === undefined
+            ? undefined
+            : config.atRules[key].descriptors?.[name];
+        if (descriptor !== undefined) {
+            return (typeof descriptor === "string" ? descriptor : descriptor.syntax) === syntax
+                ? "descriptors/" + key + "/" + name
+                : null;
+        }
+    }
+    return null;
+}
+/**
+ * the key of the definition of a parsed syntax (`declarations/width`, `types/color`, `descriptors/@property/inherits`),
+ * see scripts/compile-syntax.ts. null if the syntax is not the syntax of a declaration, a type, a function or a
+ * descriptor of the syntax file
+ * @param syntaxes a syntax returned by {@link getParsedSyntax}, or the syntax of a descriptor (see {@link getSyntaxRule})
  */
 function syntaxKey(syntaxes) {
     const node = syntaxNodes.get(syntaxes);
     if (node === undefined) {
-        return null;
+        return descriptorKeys.get(syntaxes) ?? null;
     }
     if (nodeKeys === null) {
         nodeKeys = new Map();
@@ -596,11 +633,36 @@ function isUserDefined(group, key) {
     return userSyntaxCount > 0 && userNodes.get(group)?.has(key) === true;
 }
 /**
+ * the names of the descriptors of the at-rules, the user at-rules included, see {@link isDescriptorName}
+ */
+let descriptorNames = null;
+/**
+ * true if a name is the name of a descriptor of an at-rule, a user at-rule included: `font-display`, `size`. a
+ * descriptor is not a declaration of the declarations group
+ * @param name
+ */
+function isDescriptorName(name) {
+    if (descriptorNames === null) {
+        descriptorNames = new Set();
+        for (const node of [
+            ...Object.values(config.atRules),
+            ...(userNodes.get(ValidationSyntaxGroupEnum.AtRules)?.values() ?? []),
+        ]) {
+            for (const descriptor of Object.keys(node.descriptors ?? {})) {
+                descriptorNames.add(descriptor);
+            }
+        }
+    }
+    return descriptorNames.has(name);
+}
+/**
  * forget the parsed syntaxes and the results computed from them
  */
 function resetParsedSyntaxes() {
+    descriptorNames = null;
     parsedSyntaxes = new WeakMap();
     syntaxNodes = new WeakMap();
+    descriptorKeys = new WeakMap();
     parsedExtensions = new WeakMap();
     parsedSelectors = new WeakMap();
     descriptorExtensions = new WeakMap();
@@ -650,7 +712,13 @@ const getSyntaxRule = memoize((group, key) => {
         // @ts-ignore
         for (const [name, value] of Object.entries(node.descriptors)) {
             // @ts-expect-error
-            propertyDescriptors[name] = parseSyntax(typeof value === "string" ? value : value.syntax);
+            const text = typeof value === "string" ? value : value.syntax;
+            propertyDescriptors[name] = parseSyntax(text);
+            // the compiled syntax of the descriptor, see syntaxKey()
+            const compiled = descriptorKey([node, lookupDefinition(group, key)], name, text);
+            if (compiled !== null) {
+                descriptorKeys.set(propertyDescriptors[name], compiled);
+            }
             // the user syntaxes of the descriptor, see userSyntax()
             const user = extensions?.get(name);
             if (user !== undefined) {
@@ -820,4 +888,4 @@ function removeUserMediaFeature(name, feature) {
     return definitions.length - kept.length;
 }
 
-export { addUserMediaFeature, addUserSyntaxes, canonicalAtRuleName, clearUserMediaFeatures, clearUserSyntaxes, getAtRuleSyntax, getParsedSyntax, getSyntax, getSyntaxConfig, getSyntaxRule, hasSyntax, isDefined, isMediaFeature, isUserDefined, matchLanguage, mediaFeatureDefinitions, normalizeLanguageTag, removeUserMediaFeature, removeUserSyntaxes, standardMediaFeature, syntaxKey, userAtRulePreludes, userSelectorSyntaxes, userSyntax, userSyntaxCount, userTypeSyntax };
+export { addUserMediaFeature, addUserSyntaxes, canonicalAtRuleName, clearUserMediaFeatures, clearUserSyntaxes, getAtRuleSyntax, getParsedSyntax, getSyntax, getSyntaxConfig, getSyntaxRule, hasSyntax, isDefined, isDescriptorName, isMediaFeature, isUserDefined, matchLanguage, mediaFeatureDefinitions, normalizeLanguageTag, removeUserMediaFeature, removeUserSyntaxes, standardMediaFeature, syntaxKey, userAtRulePreludes, userSelectorSyntaxes, userSyntax, userSyntaxCount, userTypeSyntax };

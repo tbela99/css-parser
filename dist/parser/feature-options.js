@@ -69,33 +69,41 @@ function resolveFeatures(options) {
 const parseModeFlags = ParseMode.WHITE_SPACE | ParseMode.FAST | ParseMode.DEFAULT;
 /**
  * the settings of the skip modes (see {@link ParseMode.WHITE_SPACE}): the css is not validated nor minified, the colors
- * are not parsed unless they are converted (see {@link applySkipModeOptions}). they replace the options, except an
- * explicit `validation: true`
+ * are not parsed unless they are converted (see {@link applySkipModeOptions}). they are the defaults of the options:
+ * an option that is given is kept
  */
 const skipModeOptions = Object.freeze({
     minify: false,
     minifyValues: false,
     convertColor: false,
     validation: false,
-    parseColor: false,
     resolveImport: false,
     mergeRules: MergeRulesEnum.None,
     // the empty nodes are removed in all the modes: it is cheap
     features: Features.REMOVE_EMPTY_RULES,
 });
 /**
- * apply the settings of the skip modes (see {@link skipModeOptions}). the colors are converted on request
- * (`convertColor`): the colors of the parsed values are parsed, the raw nodes are rendered as they are written. an
- * explicit `validation: true` is kept
- * @param options
+ * apply the settings of the skip modes (see {@link skipModeOptions}) to the options that are not given. the colors are
+ * parsed when they are converted (`convertColor`), unless `parseColor` is given
+ * @param options the options of the parse, the defaults merged
+ * @param given the options of the caller: an option that is set is kept
  *
  * @internal
  */
-function applySkipModeOptions(options) {
-    const convertColor = options.convertColor ?? false;
-    // an explicit `validation: true` wins: the css is parsed and validated, see skipFlags()
-    const validation = options.validation === true;
-    Object.assign(options, skipModeOptions, { convertColor, parseColor: convertColor !== false, validation });
+function applySkipModeOptions(options, given) {
+    for (const key in skipModeOptions) {
+        if (given[key] == null) {
+            // @ts-ignore
+            options[key] = skipModeOptions[key];
+        }
+    }
+    // `minify: true` minifies the parsed values too, unless `minifyValues` is given
+    if (given.minifyValues == null && given.minify != null) {
+        options.minifyValues = !!given.minify;
+    }
+    if (given.parseColor == null) {
+        options.parseColor = options.convertColor != null && options.convertColor !== false;
+    }
 }
 /**
  * true if a mode is a combination of the modes of {@link ParseMode}: the bits of {@link ParseMode.WHITE_SPACE} are set
@@ -162,6 +170,10 @@ function resolveMode(options) {
  */
 function renderFeatures(options) {
     const renderOptions = { ...options };
+    // the skip modes: the features of skipModeOptions when they are not given
+    if (renderOptions.features == null && parseMode(renderOptions) === ParseMode.WHITE_SPACE) {
+        renderOptions.features = skipModeOptions.features;
+    }
     resolveFeatures(renderOptions);
     renderOptions.features = renderOptions.features & ~Features.EXPAND_NESTING_RULES;
     return renderOptions;

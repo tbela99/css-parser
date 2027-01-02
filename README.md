@@ -29,7 +29,7 @@ runtime dependencies. Every stylesheet is parsed into a typed AST, a reliable ba
 - **Modern CSS across browser targets**: nesting, `if()`, vendor prefixes, custom media queries and HDR colors can be lowered for browsers
   that do not support them yet. Mixins and custom functions are experimental. Transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
-  remove them.
+  remove them. In `ParseMode.WHITE_SPACE`, they receive raw nodes instead, unless the `Features.PARSE_*` flags are set.
 - **Tailor parse speed to fit your needs**: three [parsing modes](#parsing-modes), default (the smallest output), fast
   (about 2x faster) and white space only (about 9x faster).
 - **Built for tooling**: no runtime dependencies, ESM and TypeScript types. In the N-API and WebAssembly builds,
@@ -94,7 +94,7 @@ The `mode` option trades the size of the output for speed:
 
 | Mode | Output | Speed |
 |------|--------|------:|
-| `ParseMode.WHITE_SPACE` | the comments and the whitespace are removed, the values are not parsed | about 9x |
+| `ParseMode.WHITE_SPACE` | the comments and the whitespace are removed, the values, the selectors and the preludes are raw | about 9x |
 | `ParseMode.FAST` | the inexpensive minifications only: the AST is not minified, the rules are not merged | about 2x |
 | `ParseMode.DEFAULT` | validated with `validation: true` and minified: the smallest output | 1x |
 
@@ -104,9 +104,18 @@ import { transformSync, ParseMode } from "@tbela99/css-parser";
 const result = transformSync(css, { mode: ParseMode.WHITE_SPACE });
 ```
 
-In `ParseMode.WHITE_SPACE`, a visitor parses what it visits: a `Value` handler parses the values, a token handler or
-`All` the values, the selectors and the preludes, still without validation or minification. The custom properties stay
-raw.
+In `ParseMode.WHITE_SPACE`, a visitor does not parse anything: its handlers receive the raw nodes and the raw tokens (a
+raw value is one `Literal` token). `validateSyntax(arena, id)` parses a raw node on demand. The parse features parse a
+part into tokens, without validation: `Features.PARSE_AT_RULE_PRELUDES`, `Features.PARSE_SELECTORS`,
+`Features.PARSE_VALUES` and `Features.PARSE_CUSTOM_PROPERTIES`. They are not part of `Features.DEFAULT` nor
+`Features.ALL`, and only `ParseMode.WHITE_SPACE` reads them:
+
+```javascript
+import { transformSync, Features, ParseMode } from "@tbela99/css-parser";
+
+// the values are parsed, the selectors, the preludes and the custom properties stay raw
+transformSync(css, { mode: ParseMode.WHITE_SPACE, features: Features.DEFAULT | Features.PARSE_VALUES });
+```
 
 `ParseMode.WHITE_SPACE` does not resolve the imports. See
 [Parsing modes](https://tbela99.github.io/css-parser/docs/documents/Guide.Performance.html#parsing-modes) for what

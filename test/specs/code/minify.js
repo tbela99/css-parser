@@ -1,7 +1,9 @@
 import { MergeRulesEnum, Features, ParseMode, EnumAstNodeStatus } from "../../../dist/ast/types.js";
+import { parseDeclarations } from "../../../dist/parser/parse.js";
 
 export function run(describe, expect, it, transform, parse, render, dirname, readFile, resolve, ColorType, EnumToken, ModuleCaseTransformEnum, ModuleScopeEnumOptions, transformSync, parseSync) {
-    // ParseMode.WHITE_SPACE parses what the visitor visits: the values with a `Value` visitor, the css with `All`
+    // ParseMode.WHITE_SPACE with a visitor: it does not parse what the visitor visits, the handlers receive the raw nodes
+    // and the raw tokens
     const wsValues = { mode: ParseMode.WHITE_SPACE, visitor: { Value() {} } };
     const wsParsed = { mode: ParseMode.WHITE_SPACE, visitor: { All() {} } };
     const css = `
@@ -1313,7 +1315,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             expect(messages(result)).deep.equals(["option 'resolveImport' is not supported in ParseMode.WHITE_SPACE: the imports are not resolved"]);
         });
 
-        it("ParseMode.WHITE_SPACE parses what the visitor visits", function () {
+        it("ParseMode.WHITE_SPACE does not parse what the visitor visits", function () {
             const source = ".a  >  .b { color : #ff0000 ; margin : 0px  0px 0px 0px ; width: calc( 1px + 2px ) }";
             const raw = (options) => {
                 const { arena, ast } = parseSync(source, options);
@@ -1323,14 +1325,13 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             };
 
             expect(raw({ mode: ParseMode.WHITE_SPACE })).deep.equals([true, true]);
-            // the node handlers receive the raw nodes
+            // the handlers receive the raw nodes and the raw tokens: nothing is parsed
             expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: { Declaration() {}, Rule() {} } })).deep.equals([true, true]);
-            expect(raw(wsValues)).deep.equals([true, false]);
-            // a token handler, All and a function visitor parse the values, the selectors and the preludes
-            expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: { ColorTokenType() {} } })).deep.equals([false, false]);
-            expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: function visitor() {} })).deep.equals([false, false]);
-            expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: [{ Rule() {} }, { Value() {} }] })).deep.equals([true, false]);
-            expect(raw(wsParsed)).deep.equals([false, false]);
+            expect(raw(wsValues)).deep.equals([true, true]);
+            expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: { ColorTokenType() {} } })).deep.equals([true, true]);
+            expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: function visitor() {} })).deep.equals([true, true]);
+            expect(raw({ mode: ParseMode.WHITE_SPACE, visitor: [{ Rule() {} }, { Value() {} }] })).deep.equals([true, true]);
+            expect(raw(wsParsed)).deep.equals([true, true]);
 
             // nothing is validated or minified
             for (const options of [wsValues, wsParsed]) {
@@ -1346,17 +1347,12 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             expect(transformSync(written, wsParsed).code).equals(written);
         });
 
-        it("ParseMode.WHITE_SPACE converts the colors of the parsed values on request", function () {
+        it("ParseMode.WHITE_SPACE does not convert the colors, with or without a visitor", function () {
             const source = ".a{color:#ff0000;b:if(supports(color:#ff0000):#ff0000)}@supports (color:#ff0000){.b{color:#ff0000}}";
 
             // the raw values are rendered as they are written
-            expect(transformSync(source, { mode: ParseMode.WHITE_SPACE, convertColor: true }).code).equals(source);
-            expect(transformSync(source, wsValues).code).equals(source);
-            // the colors of supports() and @supports are not converted
-            for (const options of [wsValues, wsParsed]) {
-                expect(transformSync(source, { ...options, convertColor: true }).code).equals(
-                    ".a{color:red;b:if(supports(color:#ff0000):red)}@supports (color:#ff0000){.b{color:red}}",
-                );
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsValues, wsParsed]) {
+                expect(transformSync(source, { ...options, convertColor: true }).code).equals(source);
             }
         });
 
@@ -1371,21 +1367,25 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             }
         });
 
-        it("the parsed white space modes write the tokens as they are written, the units and the function names are normalized", function () {
-            expect(
-                transformSync(".a{margin:0.50PX  1E1px;color:RGBA( 0 , 0 , 0 , 0 );b:#FFFFFF url( a.png )  no-repeat;width:calc( 1px + 2% )}", wsParsed).code,
-            ).equals(".a{margin:.50px 1E1px;color:rgba(0,0,0,0);b:#FFFFFF url(a.png)no-repeat;width:calc(1px + 2%)}");
+        it("ParseMode.WHITE_SPACE writes the values as they are written with a visitor, the whitespace trimmed", function () {
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsParsed]) {
+                expect(
+                    transformSync(".a{margin:0.50PX  1E1px;color:RGBA( 0 , 0 , 0 , 0 );b:#FFFFFF url( a.png )  no-repeat;width:calc( 1px + 2% )}", options).code,
+                ).equals(".a{margin:.50PX 1E1px;color:RGBA(0,0,0,0);b:#FFFFFF url(a.png)no-repeat;width:calc(1px + 2%)}");
+            }
         });
 
-        it("the parsed white space modes normalize the units, the function names and the languages", function () {
-            expect(
-                transformSync(
-                    '@import url( a.css ) screen;@media (MIN-WIDTH:1PX){.a:lang(EN-us) .b:not(:LANG( fr-ca , EN-US )){width:CALC(1PX + 2Q);x:--Foo(a) Translate(1PX)}}@supports (position: sticky){.c{d:e}}',
-                    wsParsed,
-                ).code,
-            ).equals(
-                '@import "a.css" screen;@media (MIN-WIDTH:1px){.a:lang(en-us) .b:not(:LANG(fr-ca,en-US)){width:calc(1px + 2Q);x:--Foo(a)translate(1px)}}@supports (position:sticky){.c{d:e}}',
-            );
+        it("ParseMode.WHITE_SPACE does not normalize the units, the function names and the languages with a visitor", function () {
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsParsed]) {
+                expect(
+                    transformSync(
+                        '@import url( a.css ) screen;@media (MIN-WIDTH:1PX){.a:lang(EN-us) .b:not(:LANG( fr-ca , EN-US )){width:CALC(1PX + 2Q);x:--Foo(a) Translate(1PX)}}@supports (position: sticky){.c{d:e}}',
+                        options,
+                    ).code,
+                ).equals(
+                    '@import url(a.css) screen;@media (MIN-WIDTH:1PX){.a:lang(EN-us) .b:not(:LANG(fr-ca,EN-US)){width:CALC(1PX + 2Q);x:--Foo(a)Translate(1PX)}}@supports (position:sticky){.c{d:e}}',
+                );
+            }
         });
 
         it("the white space modes write the declaration names in lowercase, except the custom properties", function () {
@@ -1424,7 +1424,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             }
         });
 
-        it("ParseMode.WHITE_SPACE keeps the custom properties raw when a visitor parses the values", function () {
+        it("ParseMode.WHITE_SPACE keeps the custom properties and the values raw with a visitor", function () {
             const css = ".a{--b:foo(a) b;width:calc( 1px + 2px )}";
             const raw = (options) => {
                 const { arena, ast } = parseSync(css, options);
@@ -1434,8 +1434,8 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             };
 
             expect(raw({ mode: ParseMode.WHITE_SPACE })).deep.equals([true, true]);
-            expect(raw(wsValues)).deep.equals([true, false]);
-            expect(raw(wsParsed)).deep.equals([true, false]);
+            expect(raw(wsValues)).deep.equals([true, true]);
+            expect(raw(wsParsed)).deep.equals([true, true]);
             // css modules and the validation parse them
             expect(raw({ mode: ParseMode.WHITE_SPACE, validation: true })).deep.equals([false, false]);
 
@@ -1467,7 +1467,7 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             expect(transformSync(source, { convertColor: ColorType.NONE }).code).equals(expected);
         });
 
-        it("the nodes that are not parsed are raw nodes, the visitors read the nodes as they are parsed", function () {
+        it("the nodes that are not parsed are raw nodes, the visitors read the raw nodes and the raw tokens", function () {
             const { arena, ast } = parseSync(".a  .b { color : red }", { mode: ParseMode.WHITE_SPACE });
             const rule = arena.getFirstChild(ast);
             const declaration = arena.getFirstChild(rule);
@@ -1488,13 +1488,13 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             ).equals(".a{color:red blue}");
             expect(states).deep.equals([EnumAstNodeStatus.Raw]);
 
-            // a visitor of the tokens parses the values: red, whitespace, blue
+            // a visitor of the tokens does not parse the values: it receives the raw value, a literal
             transformSync(".a { color : red  blue }", {
                 mode: ParseMode.WHITE_SPACE,
                 visitor: { Value: (arena, token) => void values.push(arena.dataTypes[token]) },
             });
 
-            expect(values.length).equals(3);
+            expect(values).deep.equals([EnumToken.LiteralTokenType]);
         });
 
         it("render() renders an ast with the mode of its parse: the values are not minified, the colors are not converted", function () {
@@ -1602,6 +1602,15 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             // the shorthand is not changed
             expect(transformSync(`a{font:12px "Segoe UI"}`).code).equals(`a{font:12px "Segoe UI"}`);
         });
+
+        it("none is a font family name", function () {
+            // `none` is a keyword only when the syntax lists it: it is an identifier in `font-family`, the longhands
+            // are merged
+            const longhands = "font-size:12px;font-style:normal;font-weight:400;line-height:1;font-variant:normal;font-stretch:normal";
+
+            expect(transformSync(`a{font-family:"none"}`).code).equals("a{font-family:none}");
+            expect(transformSync(`a{font-family:none;${longhands}}`).code).equals("a{font:12px/1 none}");
+        });
     });
 
     describe("merging the rules that have the same declarations", function () {
@@ -1646,43 +1655,197 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
         });
     });
 
-    describe("the parsed white space modes", function () {
+    describe("the case-insensitive names are written in their canonical spelling", function () {
+        const modes = [{}, { mode: ParseMode.FAST }];
+        const ws = (features) => ({ mode: ParseMode.WHITE_SPACE, features: Features.DEFAULT | features });
+
+        it("the names of the at-rule preludes are lowercase", function () {
+            // the media types, the feature names (a range included), the keyword values, `layer`. the container name, the
+            // layer name, the custom property and the value of @supports are kept
+            const css =
+                '@import "b.css" LAYER(Foo) SUPPORTS(DISPLAY:grid) SCREEN;@MEDIA (100PX<=WIDTH<=200PX) AND (ORIENTATION:LANDSCAPE){a{top:0}}@CONTAINER Card (ORIENTATION:LANDSCAPE) AND (WIDTH>1PX) AND STYLE(--X:Y){c{top:0}}@SUPPORTS (DISPLAY:GRID){d{top:0}}';
+            const prelude =
+                '@media (100px<=width<=200px) and (orientation:landscape){a{top:0}}@container Card (orientation:landscape) and (width>1px) and style(--X:Y){c{top:0}}@supports (display:GRID){d{top:0}}';
+
+            for (const options of modes) {
+                expect(transformSync(css, options).code).equals('@import "b.css" layer(Foo) supports(display:grid)screen;' + prelude);
+            }
+
+            expect(transformSync(css, ws(Features.PARSE_AT_RULE_PRELUDES)).code).equals(
+                '@import "b.css" layer(Foo) supports(display:grid) screen;' + prelude,
+            );
+            expect(transformSync('@import "b.css" LAYER PRINT;').code).equals('@import "b.css" layer print;');
+        });
+
+        it("the keywords are written as the syntax spells them", function () {
+            // the compiled matchers and the interpreter write the spelling of the syntax: `optimizeSpeed`, `A4`. the
+            // descriptors are validated by their compiled matcher
+            for (const options of modes) {
+                expect(transformSync("a{text-rendering:OPTIMIZESPEED}", { ...options, validation: true }).code).equals(
+                    "a{text-rendering:optimizeSpeed}",
+                );
+                expect(transformSync("@page{size:a4 LANDSCAPE}", { ...options, validation: true }).code).equals("@page{size:A4 landscape}");
+                expect(transformSync("@font-face{font-family:a;font-display:SWAP}", { ...options, validation: true }).code).equals(
+                    "@font-face{font-family:a;font-display:swap}",
+                );
+            }
+        });
+
+        it("the pseudo-classes and the pseudo-elements", function () {
+            for (const options of modes) {
+                expect(
+                    transformSync("A.B:HOVER::BEFORE,P:LANG(EN),z::-WEBKIT-Scrollbar,x:--Custom,Y::PART(Foo),li:NTH-CHILD(2N+3 OF .X){color:red}", options).code,
+                ).equals("A.B:hover:before,P:lang(en),z::-webkit-scrollbar,x:--Custom,Y::part(Foo),li:nth-child(2n+3 of .X){color:red}");
+                expect(transformSync("@supports selector(A:HOVER){.a{color:red}}", options).code).equals("@supports selector(A:hover){.a{color:red}}");
+            }
+
+            // the selector is written as it is written, the names are canonical. the strings and the escape sequences are kept
+            expect(
+                transformSync('A.B:HOVER::BEFORE,.md\\:HOVER:Focus,[title=":HOVER"]:HOVER,x:--Custom,li:NTH-CHILD(2N+3 OF .X),[a="b" I]{color:red}', ws(Features.PARSE_SELECTORS)).code,
+            ).equals('A.B:hover::before,.md\\:HOVER:focus,[title=":HOVER"]:hover,x:--Custom,li:nth-child(2n+3 of .X),[a=b i]{color:red}');
+            // not parsed: written as it is written
+            expect(transformSync("A:HOVER{color:red}", { mode: ParseMode.WHITE_SPACE }).code).equals("A:HOVER{color:red}");
+        });
+
+        it("the modifier of an attribute selector", function () {
+            for (const options of modes) {
+                expect(transformSync('[a="b" I],[c="d" S]{color:red}', { ...options, lenient: false }).code).equals("[a=b i],[c=d s]{color:red}");
+            }
+        });
+
+        it("the names of the features of the conditions, the values of @supports are kept", function () {
+            for (const options of modes) {
+                expect(
+                    transformSync("@MEDIA SCREEN AND (MIN-WIDTH:1PX) AND (ORIENTATION:LANDSCAPE){.a{color:red}}@CONTAINER Card (MAX-WIDTH:400PX){.b{color:red}}", options).code,
+                ).equals("@media screen and (width>=1px) and (orientation:landscape){.a{color:red}}@container Card (width<=400px){.b{color:red}}");
+                expect(
+                    transformSync("@SUPPORTS (DISPLAY:GRID) AND (NOT (ANIMATION-NAME:Foo)) AND (--Foo:Bar){.a{color:red}}", options).code,
+                ).equals("@supports (display:GRID) and (not (animation-name:Foo)) and (--Foo:Bar){.a{color:red}}");
+            }
+
+            expect(
+                transformSync(
+                    "@MEDIA SCREEN AND (MIN-WIDTH:1PX) AND (ORIENTATION:LANDSCAPE){.a{color:red}}@CONTAINER Card (MAX-WIDTH:400PX){.b{color:red}}@SUPPORTS (DISPLAY:GRID) AND SELECTOR(A:HOVER) AND (--Foo:Bar){.c{color:red}}",
+                    ws(Features.PARSE_AT_RULE_PRELUDES),
+                ).code,
+            ).equals(
+                "@media screen and (min-width:1px) and (orientation:landscape){.a{color:red}}@container Card (max-width:400px){.b{color:red}}@supports (display:GRID) and selector(A:hover) and (--Foo:Bar){.c{color:red}}",
+            );
+        });
+
+        it("the keyframe selectors", function () {
+            expect(transformSync("@KEYFRAMES Foo{FROM{top:0}TO{top:1px}}").code).equals("@keyframes Foo{0%{top:0}to{top:1px}}");
+            expect(transformSync("@KEYFRAMES Foo{FROM{top:0}TO{top:1px}}", { mode: ParseMode.FAST }).code).equals("@keyframes Foo{from{top:0}to{top:1px}}");
+
+            // the keyframe rules of a raw @keyframes are keyframe rules
+            for (const features of [Features.PARSE_SELECTORS, Features.PARSE_SELECTORS | Features.PARSE_AT_RULE_PRELUDES]) {
+                expect(
+                    transformSync("@KEYFRAMES Foo{FROM{top:0}TO, ENTRY 10%{top:1px}}@-webkit-keyframes x{from{top:0}}", ws(features)).code,
+                ).equals("@keyframes Foo{from{top:0}to,entry 10%{top:1px}}@-webkit-keyframes x{from{top:0}}");
+            }
+        });
+
+        it("the function names, a custom function is kept", function () {
+            for (const options of [...modes, ws(Features.PARSE_VALUES)]) {
+                expect(transformSync('@font-face{font-family:a;src:url(a.woff2) FORMAT("woff2")}.a{transform:SCALEX(2);width:--My-Fn(1px)}', options).code).equals(
+                    '@font-face{font-family:a;src:url(a.woff2)format("woff2")}.a{transform:scaleX(2);width:--My-Fn(1px)}',
+                );
+            }
+        });
+    });
+
+    describe("the parse features of the white space mode", function () {
+        const css = "@media (MIN-WIDTH : 1PX) { .a:HOVER ,  .b { color : RGBA(0,0,0,0) ; margin: 0.50PX  auto; --c : { d : e } ; width: CALC( 1px + 2PX ) } }";
+        const parse = Features.PARSE_AT_RULE_PRELUDES | Features.PARSE_SELECTORS | Features.PARSE_VALUES | Features.PARSE_CUSTOM_PROPERTIES;
+        // the raw state of the at-rule, the rule and the declarations
+        const raw = (features) => {
+            const { arena, ast } = parseSync(css, { mode: ParseMode.WHITE_SPACE, features });
+            const result = [];
+
+            for (const id of arena.walk(ast)) {
+                if (id !== ast) {
+                    result.push((arena.flags[id] & EnumAstNodeStatus.Raw) !== 0);
+                }
+            }
+
+            return result;
+        };
+        const code = (features) => transformSync(css, { mode: ParseMode.WHITE_SPACE, features }).code;
+
+        it("the parse features are not set by default", function () {
+            expect(Features.DEFAULT & parse).equals(0);
+            expect(Features.ALL & parse).equals(0);
+            expect(raw(undefined)).deep.equals([true, true, true, true, true, true]);
+            expect(raw(Features.ALL)).deep.equals([true, true, true, true, true, true]);
+            expect(code(undefined)).equals("@media (MIN-WIDTH:1PX){.a:HOVER,.b{color:RGBA(0,0,0,0);margin:.50PX auto;--c:{d:e};width:CALC(1px + 2PX)}}");
+        });
+
+        it("a parse feature parses its part, without validation", function () {
+            // the at-rule, the rule, color, margin, --c, width
+            expect(raw(Features.DEFAULT | Features.PARSE_AT_RULE_PRELUDES)).deep.equals([false, true, true, true, true, true]);
+            expect(raw(Features.DEFAULT | Features.PARSE_SELECTORS)).deep.equals([true, false, true, true, true, true]);
+            expect(raw(Features.DEFAULT | Features.PARSE_VALUES)).deep.equals([true, true, false, false, true, false]);
+            expect(raw(Features.DEFAULT | Features.PARSE_CUSTOM_PROPERTIES)).deep.equals([true, true, true, true, false, true]);
+            expect(raw(Features.DEFAULT | parse)).deep.equals([false, false, false, false, false, false]);
+
+            // the case-insensitive names are in their canonical spelling: the names of the features, the pseudo-classes
+            expect(code(Features.DEFAULT | Features.PARSE_AT_RULE_PRELUDES)).equals(
+                "@media (min-width:1px){.a:HOVER,.b{color:RGBA(0,0,0,0);margin:.50PX auto;--c:{d:e};width:CALC(1px + 2PX)}}",
+            );
+            expect(code(Features.DEFAULT | Features.PARSE_SELECTORS)).equals(
+                "@media (MIN-WIDTH:1PX){.a:hover,.b{color:RGBA(0,0,0,0);margin:.50PX auto;--c:{d:e};width:CALC(1px + 2PX)}}",
+            );
+            expect(code(Features.DEFAULT | Features.PARSE_VALUES)).equals(
+                "@media (MIN-WIDTH:1PX){.a:HOVER,.b{color:rgba(0,0,0,0);margin:.50px auto;--c:{d:e};width:calc(1px + 2px)}}",
+            );
+            // not validated: the invalid selectors and values are kept
+            expect(transformSync(".a..b{color:foo bar}", { mode: ParseMode.WHITE_SPACE, features: parse }).code).equals(".a..b{color:foo bar}");
+        });
+
+        it("parseDeclarations() keeps the parse features of the arena", function () {
+            for (const [features, raw] of [
+                [undefined, true],
+                [Features.DEFAULT | Features.PARSE_VALUES, false],
+            ]) {
+                const { arena } = parseSync(".a{}", { mode: ParseMode.WHITE_SPACE, features });
+                const [node] = parseDeclarations(arena, "color: RED").nodes;
+
+                expect((arena.flags[node] & EnumAstNodeStatus.Raw) !== 0, String(features)).equals(raw);
+            }
+        });
+
+        it("the parse features are ignored by the other modes", function () {
+            for (const mode of [ParseMode.FAST, ParseMode.DEFAULT]) {
+                expect(transformSync(css, { mode, features: Features.DEFAULT | parse }).code, mode).equals(transformSync(css, { mode, features: Features.DEFAULT }).code);
+            }
+        });
+    });
+
+    describe("the white space mode with a visitor", function () {
         const css = "@media (min-width:1px){.a:hover{color:red;margin:0 auto}}";
         const state = (arena, id) => arena.flags[id] & (EnumAstNodeStatus.Raw | EnumAstNodeStatus.StateMask);
 
-        it("the parsed nodes are unvalidated, the raw nodes are raw and unvalidated", function () {
-            const values = parseSync(css, wsValues);
-            let arena = values.arena;
-            let media = arena.firstChild[values.ast];
-            let rule = arena.firstChild[media];
+        it("the nodes are raw and unvalidated, whatever the visitor", function () {
+            for (const options of [wsValues, wsParsed]) {
+                const { arena, ast } = parseSync(css, options);
+                const media = arena.firstChild[ast];
+                const rule = arena.firstChild[media];
 
-            expect(state(arena, media)).equals(EnumAstNodeStatus.Raw | EnumAstNodeStatus.Unvalidated);
-            expect(state(arena, rule)).equals(EnumAstNodeStatus.Raw | EnumAstNodeStatus.Unvalidated);
-            expect(state(arena, arena.firstChild[rule])).equals(EnumAstNodeStatus.Unvalidated);
-
-            const parsed = parseSync(css, wsParsed);
-
-            arena = parsed.arena;
-            media = arena.firstChild[parsed.ast];
-            rule = arena.firstChild[media];
-
-            expect(state(arena, media)).equals(EnumAstNodeStatus.Unvalidated);
-            expect(state(arena, rule)).equals(EnumAstNodeStatus.Unvalidated);
-            expect(state(arena, arena.firstChild[rule])).equals(EnumAstNodeStatus.Unvalidated);
+                expect(state(arena, media)).equals(EnumAstNodeStatus.Raw | EnumAstNodeStatus.Unvalidated);
+                expect(state(arena, rule)).equals(EnumAstNodeStatus.Raw | EnumAstNodeStatus.Unvalidated);
+                expect(state(arena, arena.firstChild[rule])).equals(EnumAstNodeStatus.Raw | EnumAstNodeStatus.Unvalidated);
+            }
         });
 
-        it("the parsed white space modes scan the css, the parsed parts are normalized", function () {
+        it("the css is scanned, the raw parts are trimmed and not normalized", function () {
             const input = `/* a */ .a , .b:HOVER { COLOR : RED ; margin : 0.5PX  auto ; --c : { d : e } }
 @media ( min-width : 1px ) { .c { width : calc( 1px + 2px ) } }
 .d{b:url( x.png ) no-repeat}.e{--f:;g:h`;
-
-            // the units of the parsed values are normalized
             const raw = ".a,.b:HOVER{color:RED;margin:.5PX auto;--c:{d:e}}@media (min-width:1px){.c{width:calc(1px + 2px)}}.d{b:url(x.png)no-repeat}.e{--f:;g:h}";
-            const parsed = raw.replace(".5PX", ".5px");
 
-            expect(transformSync(input, { mode: ParseMode.WHITE_SPACE }).code).equals(raw);
-            expect(transformSync(input, wsValues).code).equals(parsed);
-            expect(transformSync(input, wsParsed).code).equals(parsed);
+            for (const options of [{ mode: ParseMode.WHITE_SPACE }, wsValues, wsParsed]) {
+                expect(transformSync(input, options).code).equals(raw);
+            }
         });
     });
 

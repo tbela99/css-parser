@@ -361,8 +361,8 @@ const result = await transform(`.a { color: red; width: calc(1px + 2px) } @media
 });
 ```
 
-A raw node that `validateSyntax()` parses is written from its tokens, like the nodes that a visitor parses in
-`ParseMode.WHITE_SPACE`. A custom property is parsed too.
+A raw node that `validateSyntax()` parses is written from its tokens, the whitespace trimmed. A custom property is parsed
+too.
 
 ## User syntaxes
 

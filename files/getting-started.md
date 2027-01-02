@@ -28,7 +28,7 @@ It follows [CSS Syntax Level 3](https://www.w3.org/TR/css-syntax-3/), validates 
 - **Modern CSS for every browser**: nesting, `if()`, mixins and custom functions, vendor prefixes, custom media queries and HDR colors are
   lowered for the browsers that do not support them yet. The transform functions are minified too.
 - **Custom transforms on a typed AST**: visitors and plugins receive typed nodes and tokens, to read, change, add or
-  remove them.
+  remove them. In `ParseMode.WHITE_SPACE`, they receive raw nodes instead, unless the `Features.PARSE_*` flags are set.
 - **Built for tooling**: no runtime dependencies, ESM and TypeScript types.
 
 ## Parsing modes
@@ -67,9 +67,18 @@ import {transformSync, ParseMode} from '@tbela99/css-parser';
 const result = transformSync(css, {mode: ParseMode.WHITE_SPACE});
 ```
 
-In `ParseMode.WHITE_SPACE`, a visitor parses what it visits: a `Value` handler parses the values, a token handler or
-`All` the values, the selectors and the preludes, still without validation or minification. The custom properties stay
-raw.
+In `ParseMode.WHITE_SPACE`, a visitor does not parse anything: its handlers receive the raw nodes and the raw tokens (a
+raw value is one `Literal` token). `validateSyntax(arena, id)` parses a raw node on demand. The parse features parse a
+part into tokens, without validation: `Features.PARSE_AT_RULE_PRELUDES`, `Features.PARSE_SELECTORS`,
+`Features.PARSE_VALUES` and `Features.PARSE_CUSTOM_PROPERTIES`. They are not part of `Features.DEFAULT` nor
+`Features.ALL`, and only `ParseMode.WHITE_SPACE` reads them:
+
+```javascript
+import { transformSync, Features, ParseMode } from "@tbela99/css-parser";
+
+// the values are parsed, the selectors, the preludes and the custom properties stay raw
+transformSync(css, { mode: ParseMode.WHITE_SPACE, features: Features.DEFAULT | Features.PARSE_VALUES });
+```
 
 `ParseMode.DEFAULT` is used when `mode` is not set. See [Parsing modes](./performance.md#parsing-modes) for the
 details of each mode.
