@@ -144,19 +144,6 @@ export const minifiers = [
             }).code,
     },
     {
-        id: "css-parser-napi-ws-color",
-        url: versions["css-parser-napi"].url,
-        label: `@tbela99/css-parser-napi (white space + color) - ${versions["css-parser-napi"].version}`,
-        title: `settings: ${JSON.stringify(whiteSpaceSettings)}`,
-        minify: (css) =>
-            tbelaDevNApiTransform({
-                input: Buffer.from(css),
-                ...whiteSpaceSettings,
-                features: Features.PARSE_VALUES,
-                convertColor: true
-            }).code,
-    },
-    {
         id: "css-parser-wasm-ws",
         url: versions["css-parser-wasm"].url,
         label: `@tbela99/css-parser-wasm (white space) - ${versions["css-parser-wasm"].version}`,
