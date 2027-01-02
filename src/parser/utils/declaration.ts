@@ -984,6 +984,29 @@ function isTrimmedSeparator(type: EnumToken): boolean {
 }
 
 /**
+ * the children of a function or a block of the value tokens, between its opener and its closing token: they are
+ * replaced by holes (0), with the closing token, see parseDeclaration()
+ * @param tokens the value tokens
+ * @param open the index of the opener
+ * @param close the index of the closing token
+ * @returns the children, without the holes
+ */
+function closeTokens(tokens: Token[], open: number, close: number): Token[] {
+    const children: Token[] = [];
+
+    for (let index: number = open + 1; index < close; index++) {
+        if (tokens[index] !== 0) {
+            children.push(tokens[index]);
+            tokens[index] = 0;
+        }
+    }
+
+    tokens[close] = 0;
+
+    return children;
+}
+
+/**
  * parse a declaration and validate its value. the statement is `tokens[first]` to `tokens[last - 1]`: the array is not
  * changed, the value is copied
  * @param arena
@@ -1207,6 +1230,8 @@ export function parseDeclaration(
     let trace: ValidationTrace | null = null;
     let token: Token;
     let index: number;
+    // the children of a function or a block, removed from the tokens when it is closed
+    let children: Token[];
     // the errors of the validation of the value: they are removed when the value is malformed, the malformed
     // expression is reported
     const validationStart: number = errors.length;
@@ -1255,8 +1280,17 @@ export function parseDeclaration(
         tokens = mapValueTokens(arena, tokens, stack, arena.dataTypes[name] === EnumToken.DashedIdenTokenType);
     }
 
+    // the tokens that are removed from the value are replaced by 0 (a hole): the array is compacted once, after the
+    // loop. the whitespace that is removed is never next to another whitespace: the neighbors of a token are read as
+    // they are read without holes
+    let holes: boolean = false;
+
     for (i = mapOnly ? tokens.length : 0; i < tokens.length; i++) {
         token = tokens[i];
+
+        if (token === 0) {
+            continue;
+        }
 
         // the top of the stack is a calc() expression, an expression in parentheses or an operator of the expression:
         // the operators are checked. an operator is on the stack until the next operator or `)`, like `(` until `)`
@@ -1346,14 +1380,15 @@ export function parseDeclaration(
             case EnumToken.BlockEndTokenType:
                 // inlined: arena.typeOf(stack.at(-1))
                 if (arena.dataTypes[stack.at(-1) as number] === EnumToken.BlockStartTokenType) {
-                    // stack.pop();index = tokens.indexOf(stack.at(-1)!);
-                    index = tokens.indexOf(stack.at(-1)!);
-                    tokens.splice(i, 1);
+                    // the opener precedes the token: it is searched backwards. the children and the closing token are
+                    // removed at once, the closing token is dropped
+                    index = tokens.lastIndexOf(stack.at(-1)!, i - 1);
+                    children = closeTokens(tokens, index, i);
+                    holes = true;
 
                     arena.dataTypes[tokens[index]] = EnumToken.WrappedValuesTokenType;
-                    arena.setTokenList(tokens[index], trimArray(arena, tokens.splice(index + 1, i - index - 1)));
+                    arena.setTokenList(tokens[index], trimArray(arena, children));
 
-                    i = index;
                     stack.pop();
                 }
 
@@ -1368,6 +1403,7 @@ export function parseDeclaration(
 
                     for (index = i - 1; tokens[index] !== stack[stack.length - 1]; index--) {
                         if (
+                            tokens[index] !== 0 &&
                             arena.dataTypes[tokens[index]] !== EnumToken.WhitespaceTokenType &&
                             arena.dataTypes[tokens[index]] !== EnumToken.CommentTokenType
                         ) {
@@ -1397,15 +1433,17 @@ export function parseDeclaration(
                     (arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType ||
                         isFunctionDefType(arena.dataTypes[stack[stack.length - 1]]))
                 ) {
-                    index = tokens.indexOf(stack.at(-1)!);
-
-                    tokens.splice(i, 1);
+                    // the opener precedes the token: it is searched backwards. the children and the closing token are
+                    // removed at once, the closing token is dropped
+                    index = tokens.lastIndexOf(stack.at(-1)!, i - 1);
+                    children = closeTokens(tokens, index, i);
+                    holes = true;
 
                     arena.dataTypes[tokens[index]] =
                         arena.dataTypes[stack[stack.length - 1]] === EnumToken.StartParensTokenType
                             ? EnumToken.ParensTokenType
                             : (tokensfuncDefMap.get(arena.dataTypes[stack[stack.length - 1]]) as EnumToken);
-                    arena.setTokenList(tokens[index], trimArray(arena, tokens.splice(index + 1, i - index - 1)));
+                    arena.setTokenList(tokens[index], trimArray(arena, children));
 
                     if (arena.dataTypes[tokens[index]] === EnumToken.ColorTokenType) {
                         aliasColorSpace(arena, tokens[index]);
@@ -1516,8 +1554,6 @@ export function parseDeclaration(
                             );
                         }
                     }
-
-                    i = index;
 
                     // the skip modes: the expression is kept as it is written, it is not built (see ParseMode.WHITE_SPACE)
                     if (expression && (calcMalformed || rename)) {
@@ -1739,6 +1775,7 @@ export function parseDeclaration(
 
             for (index = i - 1; tokens[index] !== stack[stack.length - 1]; index--) {
                 if (
+                    tokens[index] !== 0 &&
                     arena.dataTypes[tokens[index]] !== EnumToken.WhitespaceTokenType &&
                     arena.dataTypes[tokens[index]] !== EnumToken.CommentTokenType
                 ) {
@@ -1768,24 +1805,30 @@ export function parseDeclaration(
             (rename || (arena.dataTypes[token] !== EnumToken.Add && arena.dataTypes[token] !== EnumToken.Sub))
         ) {
             if (arena.dataTypes[tokens[i + 1]] === EnumToken.WhitespaceTokenType) {
-                for (let index = i + 1; index < tokens.length - 1; index++) {
-                    tokens[index] = tokens[index + 1];
-                }
-
-                tokens.length--;
+                tokens[i + 1] = 0;
+                holes = true;
+                // the token is read again
                 i--;
                 continue;
             }
 
             if (arena.dataTypes[tokens[i - 1]] === EnumToken.WhitespaceTokenType) {
-                for (let index = i - 1; index < tokens.length - 1; index++) {
-                    tokens[index] = tokens[index + 1];
-                }
-
-                tokens.length--;
-                i--;
+                tokens[i - 1] = 0;
+                holes = true;
             }
         }
+    }
+
+    if (holes) {
+        let write: number = 0;
+
+        for (let read: number = 0; read < tokens.length; read++) {
+            if (tokens[read] !== 0) {
+                tokens[write++] = tokens[read];
+            }
+        }
+
+        tokens.length = write;
     }
 
     // the errors of the validation point to the token that is not valid, now that the math functions are parsed and

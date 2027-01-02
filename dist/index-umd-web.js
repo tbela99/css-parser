@@ -36317,6 +36317,29 @@
             }
             return size;
         }
+        /**
+         * the nodes are rendered minified (no indentation, no new line) and without doRender(): the size of a rule is the
+         * length of its selector, its braces and its children separated by semicolons
+         */
+        get compact() {
+            return this.direct && !this.resolved.indent && !this.resolved.newLine;
+        }
+        /**
+         * rendered length of a selector (UTF-16 code units)
+         * @param arena
+         * @param id string id of the selector
+         */
+        selectorLength(arena, id) {
+            return preludeLength(arena, id, this.resolved, true);
+        }
+        /**
+         * the selector is rendered as it is written: it has no comment that is removed
+         * @param arena
+         * @param id string id of the selector
+         */
+        rendersAsWritten(arena, id) {
+            return withoutComments(arena, id, this.resolved, true) == null;
+        }
     }
     /**
      * extra capacity of the render buffer: the output may be larger than the input (beautified minified css, css modules
@@ -51005,6 +51028,8 @@
                 postprocess = true;
             }
         }
+        // the optimized selectors are shared by the calls of the minification, see reduceRuleSelector()
+        optimizedSelectors = context.optimizedSelectors ??= new Map();
         // the features report their errors: the colors that are invalid after the variables are inlined
         if (errors != null && context.errors == null) {
             context.errors = errors;
@@ -52733,6 +52758,43 @@
         }
     }
     /**
+     * the optimized selectors of the minification, by the parts of their selector, see reduceRuleSelector()
+     */
+    let optimizedSelectors = new Map();
+    /**
+     * the string ids the keys of {@link optimizedSelectors} are valid for, see {@link AstArena.stringEpoch}
+     */
+    let optimizedEpoch = null;
+    /**
+     * the string id of the selector the parts of a selector were split from, see reduceRuleSelector()
+     */
+    let splitSelectors = new WeakMap();
+    /**
+     * a copy of an optimized selector: its arrays are copied
+     * @param optimized
+     */
+    function copyOptimizedSelector(optimized) {
+        return {
+            match: optimized.match,
+            optimized: optimized.optimized.slice(),
+            selector: optimized.selector.map((parts) => parts.slice()),
+            reducible: optimized.reducible,
+        };
+    }
+    /**
+     * every child of a rule that is not a comment is matched (see diff()): the rule is empty once they are moved
+     * @param arena
+     * @param node
+     */
+    function emptied(arena, node) {
+        for (let child = arena.firstChild[node]; child !== 0; child = arena.nextSibling[child]) {
+            if (arena.dataTypes[child] !== exports.EnumToken.CommentNodeType && !(arena.flags[child] & exports.EnumAstNodeStatus.Matched)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
      * the selectors of both rules have the same vendor prefixes: the rules that do not are not merged (a browser drops a
      * selector list that contains a pseudo class with an unknown prefix)
      * @param arena
@@ -52895,22 +52957,53 @@
             }
             return arena.firstChild[node] === 0 ? 0 : size;
         };
-        // size of the original nodes
-        const size = identical ? 0 : renderedSize(n1, true) + renderedSize(n2, true);
-        // the shared declarations are moved into the result node
-        const result = arena.cloneNode(node1);
         // the distinct selectors of both rules, in the order of the rules (node1 and node2 are exchanged when the first rule
         // has more children): built from the code units of the selectors when they are normalized
-        let merged = mergeSelectors(arena, arena.name[n1], arena.name[n2]);
-        if (merged === -1) {
+        const buildMergedSelector = () => {
+            const merged = mergeSelectors(arena, arena.name[n1], arena.name[n2]);
+            if (merged !== -1) {
+                return merged;
+            }
             // inlined: arena.setSelector(result, [ ...new Set(splitRule(arena.resolveString(arena.name[n1])) .concat(splitRule(arena.resolveString(arena.name[n2]))) .map((s) => s.join(""))), ].join(","))
-            merged = arena.internString([
+            return arena.internString([
                 ...new Set(splitRule(arena.resolveString(arena.name[n1]))
                     .concat(splitRule(arena.resolveString(arena.name[n2])))
                     .map((s) => s.join(""))),
             ].join(","));
+        };
+        // built once the merge is not rejected
+        let merged = -1;
+        // the merge adds a rule: its selector and its braces. it saves at most the shared declarations of node2 and their
+        // separators, and the moves of the shared declarations of node1 change at most a separator each: the merged output
+        // is larger than the rules when the selector is longer, and the rules are not rendered. a rule that is emptied is
+        // removed, its selector is saved too: the sizes are computed
+        if (!identical && renderer.compact && !emptied(arena, node1) && !emptied(arena, node2)) {
+            let saved = 0;
+            for (let child = arena.firstChild[node2]; child !== 0; child = arena.nextSibling[child]) {
+                if (arena.flags[child] & exports.EnumAstNodeStatus.Matched) {
+                    saved += renderer.size(arena, child) + 2;
+                }
+            }
+            // the length of the merged selector is counted, it is not built, when the selectors are rendered as they are
+            // written (they have no comment that is removed)
+            let length = renderer.rendersAsWritten(arena, arena.name[n1]) && renderer.rendersAsWritten(arena, arena.name[n2])
+                ? mergedSelectorLength(arena, arena.name[n1], arena.name[n2])
+                : -1;
+            if (length === -1) {
+                merged = buildMergedSelector();
+                length = renderer.selectorLength(arena, merged);
+            }
+            if (length > saved + 1) {
+                clearMatched(arena, node1);
+                clearMatched(arena, node2);
+                return null;
+            }
         }
-        arena.name[result] = merged;
+        // size of the original nodes
+        const size = identical ? 0 : renderedSize(n1, true) + renderedSize(n2, true);
+        // the shared declarations are moved into the result node
+        const result = arena.cloneNode(node1);
+        arena.name[result] = merged === -1 ? buildMergedSelector() : merged;
         // the matched declarations of node1 are moved into the result, the duplicates in node2 are dropped.
         // the moves are recorded (node, parent, next sibling) to be undone when the result is not smaller
         const moves = [];
@@ -53315,12 +53408,24 @@
         return mergeSelectorList(arena, [id1, id2]);
     }
     /**
+     * the length of the selector {@link mergeSelectors} builds (UTF-16 code units): the selector is not built
+     * @param arena
+     * @param id1
+     * @param id2
+     * @returns the length, -1 when a selector string is not normalized (see {@link selectorRanges})
+     */
+    function mergedSelectorLength(arena, id1, id2) {
+        return mergeSelectorList(arena, [id1, id2], true);
+    }
+    /**
      * the distinct selectors of selector strings, comma separated, see {@link mergeSelectors}
      * @param arena
      * @param ids the string ids of the selectors
-     * @returns the string id, -1 when a selector string is not normalized (see {@link selectorRanges})
+     * @param lengthOnly the length of the result is returned, the result is not built
+     * @returns the string id (the length with lengthOnly), -1 when a selector string is not normalized (see
+     * {@link selectorRanges})
      */
-    function mergeSelectorList(arena, ids) {
+    function mergeSelectorList(arena, ids, lengthOnly = false) {
         mergedSelectors.reset();
         let count = 0;
         for (const id of ids) {
@@ -53334,6 +53439,8 @@
         // rules of a run of rules that have the same declarations are merged one after the other, the merged selector grows
         // with each merge: comparing each selector with all the others is quadratic
         seenSelectors.clear();
+        // the length of the result
+        let length = 0;
         // the result is built after the selectors
         for (let i = 0, written = 0; i < count; i++) {
             const start1 = selectorBounds[i * 2];
@@ -53364,6 +53471,10 @@
             // the selectors that have the same hash are chained
             nextSelector[i] = seenSelectors.get(hash) ?? -1;
             seenSelectors.set(hash, i);
+            if (lengthOnly) {
+                length += (written++ > 0 ? 1 : 0) + end1 - start1;
+                continue;
+            }
             if (written++ > 0) {
                 mergedSelectors.appendCode(0x2c);
             }
@@ -53371,6 +53482,9 @@
                 // the builder may have been reallocated
                 mergedSelectors.appendCode(mergedSelectors.codes[j]);
             }
+        }
+        if (lengthOnly) {
+            return length;
         }
         // intern the result only
         const result = mergedSelectors.codes;
@@ -53386,6 +53500,7 @@
         if (raw == null) {
             raw = splitRule(arena.resolveString(arena.name[node]));
             arena.raw.set(node, raw);
+            splitSelectors.set(raw, arena.name[node]);
         }
         return raw;
     }
@@ -53799,14 +53914,42 @@
      * @private
      */
     function reduceRuleSelector(arena, node) {
-        if (arena.raw.get(node) == null) {
-            arena.raw.set(node, splitRule(arena.resolveString(arena.name[node])));
+        // the string ids are renumbered: the keys that are string ids are not valid
+        if (optimizedEpoch !== arena.stringEpoch) {
+            optimizedEpoch = arena.stringEpoch;
+            optimizedSelectors.clear();
+            splitSelectors = new WeakMap();
         }
-        const raw = arena.raw.get(node);
-        const singleSelectorWithoutIs = raw.length === 1 && !isIsFunction(raw[0].at(-1));
-        let optimized = optimizeSelector(singleSelectorWithoutIs
-            ? raw
-            : raw.map((curr) => curr.slice()), isNestedRule(arena, node));
+        let raw = arena.raw.get(node);
+        if (raw == null) {
+            raw = splitRule(arena.resolveString(arena.name[node]));
+            arena.raw.set(node, raw);
+            splitSelectors.set(raw, arena.name[node]);
+        }
+        const nested = isNestedRule(arena, node);
+        // the optimized selector depends on the parts of the selector and on the nesting: it is computed once. the parts
+        // split from the selector of the rule are read from its string id, the other parts are read from their code units,
+        // separated by code units that are not in a selector
+        let key;
+        if (splitSelectors.get(raw) === arena.name[node]) {
+            key = arena.name[node] * 2 + (nested ? 1 : 0);
+        }
+        else {
+            key = nested ? "\u0001" : "\u0002";
+            for (let i = 0; i < raw.length; i++) {
+                key += (i > 0 ? "\u0003" : "") + raw[i].join("\u0004");
+            }
+        }
+        let optimized = optimizedSelectors.get(key);
+        if (optimized === undefined) {
+            const singleSelectorWithoutIs = raw.length === 1 && !isIsFunction(raw[0].at(-1));
+            optimized = optimizeSelector(singleSelectorWithoutIs ? raw : raw.map((curr) => curr.slice()), nested);
+            // the cached copy is not shared: the arrays of an optimized selector are modified by their users, see reduce()
+            optimizedSelectors.set(key, optimized == null ? null : copyOptimizedSelector(optimized));
+        }
+        else if (optimized != null) {
+            optimized = copyOptimizedSelector(optimized);
+        }
         if (optimized != null) {
             arena.optimized.set(node, optimized);
         }
@@ -53816,7 +53959,9 @@
             if (sel != null) {
                 // inlined: arena.setSelector(node, sel)
                 arena.name[node] = arena.internString(sel);
-                arena.raw.set(node, splitRule(sel));
+                raw = splitRule(sel);
+                arena.raw.set(node, raw);
+                splitSelectors.set(raw, arena.name[node]);
                 // inlined: arena.setTokens(node)
                 arena.setTokenList(node, []);
             }
@@ -66195,6 +66340,25 @@
         return type !== exports.EnumToken.Add && type !== exports.EnumToken.Sub && trimTokenSpace$1.has(type);
     }
     /**
+     * the children of a function or a block of the value tokens, between its opener and its closing token: they are
+     * replaced by holes (0), with the closing token, see parseDeclaration()
+     * @param tokens the value tokens
+     * @param open the index of the opener
+     * @param close the index of the closing token
+     * @returns the children, without the holes
+     */
+    function closeTokens(tokens, open, close) {
+        const children = [];
+        for (let index = open + 1; index < close; index++) {
+            if (tokens[index] !== 0) {
+                children.push(tokens[index]);
+                tokens[index] = 0;
+            }
+        }
+        tokens[close] = 0;
+        return children;
+    }
+    /**
      * parse a declaration and validate its value. the statement is `tokens[first]` to `tokens[last - 1]`: the array is not
      * changed, the value is copied
      * @param arena
@@ -66360,6 +66524,8 @@
         let trace = null;
         let token;
         let index;
+        // the children of a function or a block, removed from the tokens when it is closed
+        let children;
         // the errors of the validation of the value: they are removed when the value is malformed, the malformed
         // expression is reported
         const validationStart = errors.length;
@@ -66397,8 +66563,15 @@
         if (mapOnly) {
             tokens = mapValueTokens(arena, tokens, stack, arena.dataTypes[name] === exports.EnumToken.DashedIdenTokenType);
         }
+        // the tokens that are removed from the value are replaced by 0 (a hole): the array is compacted once, after the
+        // loop. the whitespace that is removed is never next to another whitespace: the neighbors of a token are read as
+        // they are read without holes
+        let holes = false;
         for (i = mapOnly ? tokens.length : 0; i < tokens.length; i++) {
             token = tokens[i];
+            if (token === 0) {
+                continue;
+            }
             // the top of the stack is a calc() expression, an expression in parentheses or an operator of the expression:
             // the operators are checked. an operator is on the stack until the next operator or `)`, like `(` until `)`
             let expression = false;
@@ -66467,12 +66640,13 @@
                 case exports.EnumToken.BlockEndTokenType:
                     // inlined: arena.typeOf(stack.at(-1))
                     if (arena.dataTypes[stack.at(-1)] === exports.EnumToken.BlockStartTokenType) {
-                        // stack.pop();index = tokens.indexOf(stack.at(-1)!);
-                        index = tokens.indexOf(stack.at(-1));
-                        tokens.splice(i, 1);
+                        // the opener precedes the token: it is searched backwards. the children and the closing token are
+                        // removed at once, the closing token is dropped
+                        index = tokens.lastIndexOf(stack.at(-1), i - 1);
+                        children = closeTokens(tokens, index, i);
+                        holes = true;
                         arena.dataTypes[tokens[index]] = exports.EnumToken.WrappedValuesTokenType;
-                        arena.setTokenList(tokens[index], trimArray(arena, tokens.splice(index + 1, i - index - 1)));
-                        i = index;
+                        arena.setTokenList(tokens[index], trimArray(arena, children));
                         stack.pop();
                     }
                     break;
@@ -66483,7 +66657,8 @@
                     if (expression) {
                         let values = 0;
                         for (index = i - 1; tokens[index] !== stack[stack.length - 1]; index--) {
-                            if (arena.dataTypes[tokens[index]] !== exports.EnumToken.WhitespaceTokenType &&
+                            if (tokens[index] !== 0 &&
+                                arena.dataTypes[tokens[index]] !== exports.EnumToken.WhitespaceTokenType &&
                                 arena.dataTypes[tokens[index]] !== exports.EnumToken.CommentTokenType) {
                                 values++;
                             }
@@ -66503,13 +66678,16 @@
                     if (stack.length > 0 &&
                         (arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.StartParensTokenType ||
                             isFunctionDefType(arena.dataTypes[stack[stack.length - 1]]))) {
-                        index = tokens.indexOf(stack.at(-1));
-                        tokens.splice(i, 1);
+                        // the opener precedes the token: it is searched backwards. the children and the closing token are
+                        // removed at once, the closing token is dropped
+                        index = tokens.lastIndexOf(stack.at(-1), i - 1);
+                        children = closeTokens(tokens, index, i);
+                        holes = true;
                         arena.dataTypes[tokens[index]] =
                             arena.dataTypes[stack[stack.length - 1]] === exports.EnumToken.StartParensTokenType
                                 ? exports.EnumToken.ParensTokenType
                                 : tokensfuncDefMap.get(arena.dataTypes[stack[stack.length - 1]]);
-                        arena.setTokenList(tokens[index], trimArray(arena, tokens.splice(index + 1, i - index - 1)));
+                        arena.setTokenList(tokens[index], trimArray(arena, children));
                         if (arena.dataTypes[tokens[index]] === exports.EnumToken.ColorTokenType) {
                             aliasColorSpace(arena, tokens[index]);
                         }
@@ -66573,7 +66751,6 @@
                                 arena.stringValue[url] = arena.internString(arena.resolveString(arena.stringValue[url]).slice(1, -1));
                             }
                         }
-                        i = index;
                         // the skip modes: the expression is kept as it is written, it is not built (see ParseMode.WHITE_SPACE)
                         if (expression && (calcMalformed || rename)) {
                             // the expression is checked while its tokens are read
@@ -66750,7 +66927,8 @@
                     arena.dataTypes[token] === exports.EnumToken.Div)) {
                 let values = 0;
                 for (index = i - 1; tokens[index] !== stack[stack.length - 1]; index--) {
-                    if (arena.dataTypes[tokens[index]] !== exports.EnumToken.WhitespaceTokenType &&
+                    if (tokens[index] !== 0 &&
+                        arena.dataTypes[tokens[index]] !== exports.EnumToken.WhitespaceTokenType &&
                         arena.dataTypes[tokens[index]] !== exports.EnumToken.CommentTokenType) {
                         values++;
                     }
@@ -66770,21 +66948,26 @@
             if (trimTokenSpace$1.has(arena.dataTypes[token]) &&
                 (rename || (arena.dataTypes[token] !== exports.EnumToken.Add && arena.dataTypes[token] !== exports.EnumToken.Sub))) {
                 if (arena.dataTypes[tokens[i + 1]] === exports.EnumToken.WhitespaceTokenType) {
-                    for (let index = i + 1; index < tokens.length - 1; index++) {
-                        tokens[index] = tokens[index + 1];
-                    }
-                    tokens.length--;
+                    tokens[i + 1] = 0;
+                    holes = true;
+                    // the token is read again
                     i--;
                     continue;
                 }
                 if (arena.dataTypes[tokens[i - 1]] === exports.EnumToken.WhitespaceTokenType) {
-                    for (let index = i - 1; index < tokens.length - 1; index++) {
-                        tokens[index] = tokens[index + 1];
-                    }
-                    tokens.length--;
-                    i--;
+                    tokens[i - 1] = 0;
+                    holes = true;
                 }
             }
+        }
+        if (holes) {
+            let write = 0;
+            for (let read = 0; read < tokens.length; read++) {
+                if (tokens[read] !== 0) {
+                    tokens[write++] = tokens[read];
+                }
+            }
+            tokens.length = write;
         }
         // the errors of the validation point to the token that is not valid, now that the math functions are parsed and
         // the colors are checked: the operand of a math function, the token that makes a color invalid

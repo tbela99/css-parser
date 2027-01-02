@@ -526,6 +526,32 @@ export class NodeRenderer {
 
         return size;
     }
+
+    /**
+     * the nodes are rendered minified (no indentation, no new line) and without doRender(): the size of a rule is the
+     * length of its selector, its braces and its children separated by semicolons
+     */
+    get compact(): boolean {
+        return this.direct && !this.resolved.indent && !this.resolved.newLine;
+    }
+
+    /**
+     * rendered length of a selector (UTF-16 code units)
+     * @param arena
+     * @param id string id of the selector
+     */
+    selectorLength(arena: AstArena, id: number): number {
+        return preludeLength(arena, id, this.resolved, true);
+    }
+
+    /**
+     * the selector is rendered as it is written: it has no comment that is removed
+     * @param arena
+     * @param id string id of the selector
+     */
+    rendersAsWritten(arena: AstArena, id: number): boolean {
+        return withoutComments(arena, id, this.resolved, true) == null;
+    }
 }
 
 /**

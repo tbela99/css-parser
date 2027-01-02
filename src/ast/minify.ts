@@ -126,6 +126,9 @@ export function minify(
         }
     }
 
+    // the optimized selectors are shared by the calls of the minification, see reduceRuleSelector()
+    optimizedSelectors = context.optimizedSelectors ??= new Map<number | string, OptimizedSelector | null>();
+
     // the features report their errors: the colors that are invalid after the variables are inlined
     if (errors != null && context.errors == null) {
         context.errors = errors;
@@ -2343,6 +2346,49 @@ function clearMatched(arena: AstArena, node: AstNode): void {
 }
 
 /**
+ * the optimized selectors of the minification, by the parts of their selector, see reduceRuleSelector()
+ */
+let optimizedSelectors: Map<number | string, OptimizedSelector | null> = new Map<number | string, OptimizedSelector | null>();
+
+/**
+ * the string ids the keys of {@link optimizedSelectors} are valid for, see {@link AstArena.stringEpoch}
+ */
+let optimizedEpoch: object | null = null;
+
+/**
+ * the string id of the selector the parts of a selector were split from, see reduceRuleSelector()
+ */
+let splitSelectors: WeakMap<string[][], number> = new WeakMap<string[][], number>();
+
+/**
+ * a copy of an optimized selector: its arrays are copied
+ * @param optimized
+ */
+function copyOptimizedSelector(optimized: OptimizedSelector): OptimizedSelector {
+    return {
+        match: optimized.match,
+        optimized: optimized.optimized.slice(),
+        selector: optimized.selector.map((parts: string[]): string[] => parts.slice()),
+        reducible: optimized.reducible,
+    };
+}
+
+/**
+ * every child of a rule that is not a comment is matched (see diff()): the rule is empty once they are moved
+ * @param arena
+ * @param node
+ */
+function emptied(arena: AstArena, node: AstNode): boolean {
+    for (let child: AstNode = arena.firstChild[node]; child !== 0; child = arena.nextSibling[child]) {
+        if (arena.dataTypes[child] !== EnumToken.CommentNodeType && !(arena.flags[child] & EnumAstNodeStatus.Matched)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
  * the selectors of both rules have the same vendor prefixes: the rules that do not are not merged (a browser drops a
  * selector list that contains a pseudo class with an unknown prefix)
  * @param arena
@@ -2552,19 +2598,17 @@ function diff(
         return arena.firstChild[node] === 0 ? 0 : size;
     };
 
-    // size of the original nodes
-    const size: number = identical ? 0 : renderedSize(n1, true) + renderedSize(n2, true);
-
-    // the shared declarations are moved into the result node
-    const result: AstRule = arena.cloneNode(node1);
-
     // the distinct selectors of both rules, in the order of the rules (node1 and node2 are exchanged when the first rule
     // has more children): built from the code units of the selectors when they are normalized
-    let merged: number = mergeSelectors(arena, arena.name[n1], arena.name[n2]);
+    const buildMergedSelector = (): number => {
+        const merged: number = mergeSelectors(arena, arena.name[n1], arena.name[n2]);
 
-    if (merged === -1) {
+        if (merged !== -1) {
+            return merged;
+        }
+
         // inlined: arena.setSelector(result, [ ...new Set(splitRule(arena.resolveString(arena.name[n1])) .concat(splitRule(arena.resolveString(arena.name[n2]))) .map((s) => s.join(""))), ].join(","))
-        merged = arena.internString(
+        return arena.internString(
             [
                 ...new Set(
                     splitRule(arena.resolveString(arena.name[n1]))
@@ -2573,9 +2617,49 @@ function diff(
                 ),
             ].join(","),
         );
+    };
+    // built once the merge is not rejected
+    let merged: number = -1;
+
+    // the merge adds a rule: its selector and its braces. it saves at most the shared declarations of node2 and their
+    // separators, and the moves of the shared declarations of node1 change at most a separator each: the merged output
+    // is larger than the rules when the selector is longer, and the rules are not rendered. a rule that is emptied is
+    // removed, its selector is saved too: the sizes are computed
+    if (!identical && renderer.compact && !emptied(arena, node1) && !emptied(arena, node2)) {
+        let saved: number = 0;
+
+        for (let child: AstNode = arena.firstChild[node2]; child !== 0; child = arena.nextSibling[child]) {
+            if (arena.flags[child] & EnumAstNodeStatus.Matched) {
+                saved += renderer.size(arena, child) + 2;
+            }
+        }
+
+        // the length of the merged selector is counted, it is not built, when the selectors are rendered as they are
+        // written (they have no comment that is removed)
+        let length: number =
+            renderer.rendersAsWritten(arena, arena.name[n1]) && renderer.rendersAsWritten(arena, arena.name[n2])
+                ? mergedSelectorLength(arena, arena.name[n1], arena.name[n2])
+                : -1;
+
+        if (length === -1) {
+            merged = buildMergedSelector();
+            length = renderer.selectorLength(arena, merged);
+        }
+
+        if (length > saved + 1) {
+            clearMatched(arena, node1);
+            clearMatched(arena, node2);
+            return null;
+        }
     }
 
-    arena.name[result] = merged;
+    // size of the original nodes
+    const size: number = identical ? 0 : renderedSize(n1, true) + renderedSize(n2, true);
+
+    // the shared declarations are moved into the result node
+    const result: AstRule = arena.cloneNode(node1);
+
+    arena.name[result] = merged === -1 ? buildMergedSelector() : merged;
 
     // the matched declarations of node1 are moved into the result, the duplicates in node2 are dropped.
     // the moves are recorded (node, parent, next sibling) to be undone when the result is not smaller
@@ -3084,12 +3168,25 @@ function mergeSelectors(arena: AstArena, id1: number, id2: number): number {
 }
 
 /**
+ * the length of the selector {@link mergeSelectors} builds (UTF-16 code units): the selector is not built
+ * @param arena
+ * @param id1
+ * @param id2
+ * @returns the length, -1 when a selector string is not normalized (see {@link selectorRanges})
+ */
+function mergedSelectorLength(arena: AstArena, id1: number, id2: number): number {
+    return mergeSelectorList(arena, [id1, id2], true);
+}
+
+/**
  * the distinct selectors of selector strings, comma separated, see {@link mergeSelectors}
  * @param arena
  * @param ids the string ids of the selectors
- * @returns the string id, -1 when a selector string is not normalized (see {@link selectorRanges})
+ * @param lengthOnly the length of the result is returned, the result is not built
+ * @returns the string id (the length with lengthOnly), -1 when a selector string is not normalized (see
+ * {@link selectorRanges})
  */
-function mergeSelectorList(arena: AstArena, ids: number[]): number {
+function mergeSelectorList(arena: AstArena, ids: number[], lengthOnly: boolean = false): number {
     mergedSelectors.reset();
 
     let count: number = 0;
@@ -3107,6 +3204,9 @@ function mergeSelectorList(arena: AstArena, ids: number[]): number {
     // rules of a run of rules that have the same declarations are merged one after the other, the merged selector grows
     // with each merge: comparing each selector with all the others is quadratic
     seenSelectors.clear();
+
+    // the length of the result
+    let length: number = 0;
 
     // the result is built after the selectors
     for (let i: number = 0, written: number = 0; i < count; i++) {
@@ -3147,6 +3247,11 @@ function mergeSelectorList(arena: AstArena, ids: number[]): number {
         nextSelector[i] = seenSelectors.get(hash) ?? -1;
         seenSelectors.set(hash, i);
 
+        if (lengthOnly) {
+            length += (written++ > 0 ? 1 : 0) + end1 - start1;
+            continue;
+        }
+
         if (written++ > 0) {
             mergedSelectors.appendCode(0x2c);
         }
@@ -3155,6 +3260,10 @@ function mergeSelectorList(arena: AstArena, ids: number[]): number {
             // the builder may have been reallocated
             mergedSelectors.appendCode(mergedSelectors.codes[j]);
         }
+    }
+
+    if (lengthOnly) {
+        return length;
     }
 
     // intern the result only
@@ -3174,6 +3283,7 @@ function rawSelector(arena: AstArena, node: AstRule): string[][] {
     if (raw == null) {
         raw = splitRule(arena.resolveString(arena.name[node]));
         arena.raw.set(node, raw);
+        splitSelectors.set(raw as string[][], arena.name[node]);
     }
 
     return raw as string[][];
@@ -3713,19 +3823,52 @@ function rawSelectorPrefixes(raw: RawSelectorTokens): Set<string> {
  * @private
  */
 function reduceRuleSelector(arena: AstArena, node: AstRule) {
-    if (arena.raw.get(node) == null) {
-        arena.raw.set(node, splitRule(arena.resolveString(arena.name[node])));
+    // the string ids are renumbered: the keys that are string ids are not valid
+    if (optimizedEpoch !== arena.stringEpoch) {
+        optimizedEpoch = arena.stringEpoch;
+        optimizedSelectors.clear();
+        splitSelectors = new WeakMap<string[][], number>();
     }
 
-    const raw: string[][] = arena.raw.get(node)!;
-    const singleSelectorWithoutIs: boolean =
-        raw.length === 1 && !isIsFunction(raw[0].at(-1));
-    let optimized: OptimizedSelector = optimizeSelector(
-        singleSelectorWithoutIs
-            ? raw
-            : raw.map((curr: string[]) => curr.slice()),
-        isNestedRule(arena, node),
-    ) as OptimizedSelector;
+    let raw: string[][] | null | undefined = arena.raw.get(node);
+
+    if (raw == null) {
+        raw = splitRule(arena.resolveString(arena.name[node]));
+        arena.raw.set(node, raw);
+        splitSelectors.set(raw, arena.name[node]);
+    }
+
+    const nested: boolean = isNestedRule(arena, node);
+    // the optimized selector depends on the parts of the selector and on the nesting: it is computed once. the parts
+    // split from the selector of the rule are read from its string id, the other parts are read from their code units,
+    // separated by code units that are not in a selector
+    let key: number | string;
+
+    if (splitSelectors.get(raw) === arena.name[node]) {
+        key = arena.name[node] * 2 + (nested ? 1 : 0);
+    } else {
+        key = nested ? "\u0001" : "\u0002";
+
+        for (let i = 0; i < raw.length; i++) {
+            key += (i > 0 ? "\u0003" : "") + raw[i].join("\u0004");
+        }
+    }
+
+    let optimized: OptimizedSelector | null | undefined = optimizedSelectors.get(key);
+
+    if (optimized === undefined) {
+        const singleSelectorWithoutIs: boolean = raw.length === 1 && !isIsFunction(raw[0].at(-1));
+
+        optimized = optimizeSelector(
+            singleSelectorWithoutIs ? raw : raw.map((curr: string[]) => curr.slice()),
+            nested,
+        );
+
+        // the cached copy is not shared: the arrays of an optimized selector are modified by their users, see reduce()
+        optimizedSelectors.set(key, optimized == null ? null : copyOptimizedSelector(optimized));
+    } else if (optimized != null) {
+        optimized = copyOptimizedSelector(optimized);
+    }
 
     if (optimized != null) {
         arena.optimized.set(node, optimized);
@@ -3738,7 +3881,9 @@ function reduceRuleSelector(arena: AstArena, node: AstRule) {
         if (sel != null) {
             // inlined: arena.setSelector(node, sel)
             arena.name[node] = arena.internString(sel);
-            arena.raw.set(node, splitRule(sel));
+            raw = splitRule(sel);
+            arena.raw.set(node, raw);
+            splitSelectors.set(raw, arena.name[node]);
             // inlined: arena.setTokens(node)
             arena.setTokenList(node, []);
         }

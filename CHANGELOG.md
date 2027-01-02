@@ -88,6 +88,9 @@ This release adds 13 features and fixes 10 bugs. New features include a syntax m
 - [x] the playground uses shareable urls
 - [x] the benchmarks measure `ParseMode.WHITE_SPACE`, with and without the values parsed: the minifiers, the large
   files, `parseSync()`, the walkers and the visitors. the large files include yuku-css
+- [x] faster minification: a merge of rules is rejected without computing the sizes or building the merged selector
+  when the merged selector is longer than the shared declarations, and a selector is optimized once. the declaration
+  parser compacts the value tokens once. 3 to 4% faster in the default and fast modes
 
 ## Bug Fixes
 
