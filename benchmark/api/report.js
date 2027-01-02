@@ -19,27 +19,50 @@ export function modeBadge(mode) {
     return name == null ? "" : ` <span class="mode mode-${name.replace(" ", "-")}">${name}</span>`;
 }
 
+// the suffixes of the labels of the cases that are not in the default mode, by mode
+const modeSuffixes = { fast: ", fast mode", "white space": ", white space mode" };
+
+/**
+ * the mode of the label of a case and the label without its mode suffix: `parseSync(), fast mode` is `parseSync()` in
+ * fast mode. null when the label has no mode suffix
+ * @param label the label of the case
+ */
+function caseMode(label) {
+    for (const [mode, suffix] of Object.entries(modeSuffixes)) {
+        if (label.endsWith(suffix)) {
+            return { mode, name: label.slice(0, -suffix.length), suffix };
+        }
+    }
+
+    return null;
+}
+
 /**
  * the label of a case of a suite and its mode: `parseSync(), white space mode` is `parseSync()` in white space mode. a
- * case is in the default mode when the suite has the same case in white space mode
+ * case is in the default mode when the suite has the same case in another mode
  * @param label the label of the case
  * @param labels the labels of the cases of the suite
  */
 function caseLabel(label, labels) {
-    const suffix = ", white space mode";
+    const mode = caseMode(label);
 
-    if (label.endsWith(suffix)) {
-        return `${escape(label.slice(0, -suffix.length))}${modeBadge("white space")}`;
+    if (mode != null) {
+        return `${escape(mode.name)}${modeBadge(mode.mode)}`;
     }
 
-    return `${escape(label)}${labels.includes(label + suffix) ? modeBadge("default") : ""}`;
+    return `${escape(label)}${Object.values(modeSuffixes).some((suffix) => labels.includes(label + suffix)) ? modeBadge("default") : ""}`;
 }
 
-// the visitors suite: the time a visitor adds to the parse, relative to the case without a visitor of the same mode
-const baselines = { visitors: (label) => (label.endsWith(", white space mode") ? "no visitor, white space mode" : "no visitor") };
+// the time a visitor or a walk adds to the parse, relative to the parse of the same mode: the case without a visitor of
+// the visitors suite, the parse without a walk of the walkers suite (the walks of a parsed arena have no baseline)
+const baselines = {
+    visitors: (label) => "no visitor" + (caseMode(label)?.suffix ?? ""),
+    walkers: (label) => (label.startsWith("parseSync(), ") ? "parseSync()" + (caseMode(label)?.suffix ?? "") : null),
+};
 
 /**
- * the times of the case without a visitor of a case of the visitors suite, null for the other suites and for that case
+ * the times of the baseline of a case (see {@link baselines}), null for the other suites, for the cases without a
+ * baseline and for the baseline
  * @param suite the name of the suite
  * @param cases the cases of the suite
  * @param label the label of the case
@@ -50,7 +73,7 @@ function baselineTimes(suite, cases, label) {
     return baseline == null || baseline === label ? null : (cases.find((entry) => entry.label === baseline)?.times ?? null);
 }
 
-// the time added to the time of the case without a visitor
+// the time added to the time of the baseline of a case, see baselines
 const added = (time, baseline) => (baseline == null ? "" : ` <span class="added">(${time >= baseline ? "+" : "-"}${Math.abs(time - baseline).toFixed(2)} ms)</span>`);
 
 // the time of a build: the bar is relative to the slowest build of the case. `baseline`: the times of the case without
@@ -186,7 +209,7 @@ export function suitesByFile(file) {
             const rows = cases
                 .map(({ label }) => {
                     const { perFile, total } = timesOf(label);
-                    // the times of the case without a visitor, for the visitors suite
+                    // the times of the baseline of the case: the parse of the same mode, see baselines
                     const baseline = baselineTimes(suite, cases, label) == null ? null : timesOf(baselines[suite](label));
 
                     return {

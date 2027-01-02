@@ -135,6 +135,14 @@ for (const code of [0x20, 0x09, 0x0a, 0x0c, 0x0d, 0x22, 0x27, 0x5c, 0x2f, 0x28])
     trimmed[code] = 1;
 }
 /**
+ * the ascii code units that {@link trimRange} copies as they are, without a check: the code units that are not trimmed,
+ * except `0` (a leading zero may be dropped)
+ */
+const copied = new Uint8Array(128);
+for (let code = 0; code < 128; code++) {
+    copied[code] = trimmed[code] === 0 && code !== 0x30 ? 1 : 0;
+}
+/**
  * the kind of a raw string (see `StringTable.storeRaw()`): a value. {@link trimRange} removes the whitespace that
  * separates no tokens in it
  */
@@ -302,10 +310,13 @@ function trimRange(codes, start, end, preserveLicense, removeComments, target, o
                 else {
                     target[length++] = code;
                 }
-                if (++i === end) {
+                // the code units that are copied without a check
+                while (++i < end && (code = codes[i]) < 0x80 && copied[code] === 1) {
+                    target[length++] = code;
+                }
+                if (i === end) {
                     break;
                 }
-                code = codes[i];
             } while (code >= 0x80 || trimmed[code] === 0);
             continue;
         }

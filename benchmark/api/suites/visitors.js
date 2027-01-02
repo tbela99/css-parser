@@ -1,16 +1,19 @@
-// parseSync() with visitors, in the default mode and in white space mode: the cost of the visitors is the difference with
-// the first case of the mode. in white space mode, a visitor of the nodes reads the raw nodes, a visitor of the tokens parses the values
+// parseSync() with visitors, in the default mode, in fast mode and in white space mode: the cost of the visitors is the
+// difference with the first case of the mode. in white space mode, a visitor of the nodes reads the raw nodes, a visitor of
+// the tokens parses the values
 import { ParseMode } from "@tbela99/css-parser";
 
 export const title = "Visitors (parseSync)";
 
 export function cases(library, css) {
+    const fast = modeCases(library, css, { mode: ParseMode.FAST });
     const whiteSpace = modeCases(library, css, { mode: ParseMode.WHITE_SPACE });
 
-    // each case in the default mode, then in white space mode (mode 3 is ParseMode.WHITE_SPACE)
+    // each case in the default mode, then in fast mode, then in white space mode
     return Object.fromEntries(
         Object.entries(modeCases(library, css, {})).flatMap(([name, fn]) => [
             [name, fn],
+            [`${name}, fast mode`, fast[name]],
             [`${name}, white space mode`, whiteSpace[name]],
         ]),
     );
@@ -87,21 +90,18 @@ function modeCases({ parseSync, parseDeclarations, EnumToken }, css, options) {
                 arena.appendChildren(id, ...parseDeclarations(arena, "width: 3px").nodes);
             },
         }),
-        "Rule, append a declaration (clone a parsed template)": (() => {
-            let template = null;
-            const visitor = {
+        "Rule, append a declaration (copy a parsed template)": (() => {
+            // the template is parsed once, before the runs, in its own arena: the runs copy it into the arena of the
+            // parse, the parse of the template is not measured
+            const source = parseSync("", options).arena;
+            const template = parseDeclarations(source, "width: 3px").nodes;
+
+            return run({
                 Rule: (arena, id) => {
                     calls++;
-                    // parsed once per arena, cloned for each rule
-                    template ??= parseDeclarations(arena, "width: 3px").nodes;
-                    arena.appendChildren(id, ...template.map((node) => arena.clone(node, true)));
+                    arena.appendChildren(id, ...template.map((node) => arena.import(source, node, true)));
                 },
-            };
-
-            return () => {
-                template = null;
-                return run(visitor)();
-            };
+            });
         })(),
         "Declaration, update the flags": run({
             Declaration: (arena, id) => {

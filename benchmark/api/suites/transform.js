@@ -21,6 +21,7 @@ export function cases({ parseSync, transformSync, render }, css) {
 
     return {
         "parseSync()": () => use(parseSync(css), (result) => result.stats.nodesCount),
+        "parseSync(), fast mode": () => use(parseSync(css, { mode: ParseMode.FAST }), (result) => result.stats.nodesCount),
         "parseSync(), white space mode": () => use(parseSync(css, { mode: ParseMode.WHITE_SPACE }), (result) => result.stats.nodesCount),
         "transformSync()": () => use(transformSync(css), (result) => result.write.length),
         "transformSync(), fast mode": () => use(transformSync(css, { mode: ParseMode.FAST }), (result) => result.write.length),
