@@ -1,4 +1,4 @@
-import { isGenericLightDark, isWildCardType } from "../../syntax/constants.ts";
+import { isComputedLater } from "../../syntax/constants.ts";
 import { numericTokenTypes } from "../../ast/arena.ts";
 import type { AstDeclaration, ShorthandPropertyType, Token } from "../../@types/index.d.ts";
 import { eqToken } from "../utils/eq.ts";
@@ -146,28 +146,6 @@ function dedupComponents(arena: AstArena, values: Token[][]): Token[][] {
 }
 
 /**
- * true if a value contains var(), env(), if() or attr(), at any depth: the value is computed when it is used. the longhands
- * are merged when their values are identical, an invalid value would invalidate the other values of the shorthand
- * (`contain-intrinsic-width: var(--a); contain-intrinsic-height: 100px` is kept)
- * @param arena
- * @param tokens
- */
-function isComputedLater(arena: AstArena, tokens: Token[]): boolean {
-    for (const token of tokens) {
-        if (
-            isWildCardType(arena.dataTypes[token]) ||
-            // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b))`
-            isGenericLightDark(arena, token) ||
-            (arena.firstToken[token] !== 0 && isComputedLater(arena, arena.tokens(token)))
-        ) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-/**
  * the tokens separated by a whitespace
  * @param arena
  * @param tokens
@@ -251,7 +229,7 @@ export class PropertySet {
             // are kept as they are written. `margin: 1px; margin-top: var(--a)` is kept
             if (
                 this.declarations.has(this.config.shorthand) &&
-                (this.declarations.size > 1 || isComputedLater(arena, arena.tokens(declaration)))
+                (this.declarations.size > 1 || isComputedLater(arena, declaration))
             ) {
                 this.declarations.set(nam, declaration);
                 return this;
@@ -590,7 +568,7 @@ export class PropertySet {
             return values[Symbol.iterator]();
         } else if (
             this.config.properties.some((property: string): boolean =>
-                isComputedLater(arena, arena.tokens(this.declarations.get(property)!)),
+                isComputedLater(arena, this.declarations.get(property)!),
             )
         ) {
             // a value contains var(), env() or if(): the properties are merged when their values are identical.

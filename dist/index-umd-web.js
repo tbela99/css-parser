@@ -8877,6 +8877,23 @@
             type === exports.EnumToken.CustomFunctionTokenDefType);
     }
     /**
+     * true if the value of a node contains var(), env(), if() or attr(), at any depth: the value is computed when it is
+     * used. `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b))`
+     * @param arena
+     * @param node a declaration or a token
+     * @internal
+     */
+    function isComputedLater$1(arena, node) {
+        for (let token = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
+            if (isWildCardType(arena.dataTypes[token]) ||
+                isGenericLightDark(arena, token) ||
+                (arena.firstToken[token] !== 0 && isComputedLater$1(arena, token))) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
      * the math functions
      */
     const mathFuncs = [
@@ -43232,24 +43249,6 @@
         return values;
     }
     /**
-     * true if a value contains var(), env(), if() or attr(), at any depth: the value is computed when it is used. the longhands
-     * are merged when their values are identical, an invalid value would invalidate the other values of the shorthand
-     * (`contain-intrinsic-width: var(--a); contain-intrinsic-height: 100px` is kept)
-     * @param arena
-     * @param tokens
-     */
-    function isComputedLater$1(arena, tokens) {
-        for (const token of tokens) {
-            if (isWildCardType(arena.dataTypes[token]) ||
-                // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b))`
-                isGenericLightDark(arena, token) ||
-                (arena.firstToken[token] !== 0 && isComputedLater$1(arena, arena.tokens(token)))) {
-                return true;
-            }
-        }
-        return false;
-    }
-    /**
      * the tokens separated by a whitespace
      * @param arena
      * @param tokens
@@ -43322,7 +43321,7 @@
                 // the shorthand is not expanded when a value that follows it contains var(), env() or if(): the declarations
                 // are kept as they are written. `margin: 1px; margin-top: var(--a)` is kept
                 if (this.declarations.has(this.config.shorthand) &&
-                    (this.declarations.size > 1 || isComputedLater$1(arena, arena.tokens(declaration)))) {
+                    (this.declarations.size > 1 || isComputedLater$1(arena, declaration))) {
                     this.declarations.set(nam, declaration);
                     return this;
                 }
@@ -43567,7 +43566,7 @@
                 }
                 return values[Symbol.iterator]();
             }
-            else if (this.config.properties.some((property) => isComputedLater$1(arena, arena.tokens(this.declarations.get(property))))) {
+            else if (this.config.properties.some((property) => isComputedLater$1(arena, this.declarations.get(property)))) {
                 // a value contains var(), env() or if(): the properties are merged when their values are identical.
                 // `margin-top: var(--a); margin-right: var(--a); margin-bottom: var(--a); margin-left: var(--a)` is
                 // `margin: var(--a)`, `margin-top: var(--a); margin-right: 1px; ...` is kept. the values of a set whose
@@ -73383,7 +73382,9 @@
                 arena.detach(declaration);
                 return;
             }
-            if (!validateOnDemand(arena, declaration, lower, options)) {
+            // a value with a substitution (`var()`, `env()`, ...) is valid when it is parsed: the previous declaration does
+            // not apply, whatever the value of the variable
+            if (!isComputedLater$1(arena, declaration) && !validateOnDemand(arena, declaration, lower, options)) {
                 let kept = keptDeclarations.get(key);
                 if (kept === undefined) {
                     kept = [];

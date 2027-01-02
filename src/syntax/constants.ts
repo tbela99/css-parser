@@ -262,6 +262,27 @@ export function isSubstitutionType(type: EnumToken): boolean {
         type === EnumToken.CustomFunctionTokenDefType
     );
 }
+
+/**
+ * true if the value of a node contains var(), env(), if() or attr(), at any depth: the value is computed when it is
+ * used. `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b))`
+ * @param arena
+ * @param node a declaration or a token
+ * @internal
+ */
+export function isComputedLater(arena: AstArena, node: number): boolean {
+    for (let token: number = arena.firstToken[node]; token !== 0; token = arena.nextSibling[token]) {
+        if (
+            isWildCardType(arena.dataTypes[token]) ||
+            isGenericLightDark(arena, token) ||
+            (arena.firstToken[token] !== 0 && isComputedLater(arena, token))
+        ) {
+            return true;
+        }
+    }
+
+    return false;
+}
 /**
  * the math functions
  */

@@ -83,7 +83,7 @@ import type {
     Token,
     VisitorNodeMap,
 } from "../@types/index.d.ts";
-import { pageMarginBoxType, tokensfuncDefMap, isFunctionDefType } from "../syntax/constants.ts";
+import { pageMarginBoxType, tokensfuncDefMap, isFunctionDefType, isComputedLater } from "../syntax/constants.ts";
 import { aliasColorSpace } from "../syntax/color/utils/color-type.ts";
 import { hash, hashAlgorithms, syncHash } from "../parser/utils/hash.ts";
 import { parseScopeSelector, parseSelector } from "./utils/selector.ts";
@@ -5510,7 +5510,9 @@ function dropFastDuplicate(arena: AstArena, rule: AstNode, declaration: AstNode,
             return;
         }
 
-        if (!validateOnDemand(arena, declaration, lower, options)) {
+        // a value with a substitution (`var()`, `env()`, ...) is valid when it is parsed: the previous declaration does
+        // not apply, whatever the value of the variable
+        if (!isComputedLater(arena, declaration) && !validateOnDemand(arena, declaration, lower, options)) {
             let kept: AstNode[] | undefined = keptDeclarations.get(key);
 
             if (kept === undefined) {

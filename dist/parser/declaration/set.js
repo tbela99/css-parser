@@ -5,7 +5,7 @@
 	Version: 2.8.0
 	License: MIT
  */
-import { isWildCardType, isGenericLightDark } from '../../syntax/constants.js';
+import { isComputedLater } from '../../syntax/constants.js';
 import { numericTokenTypes } from '../../ast/arena.js';
 import { eqToken } from '../utils/eq.js';
 import { EnumToken, EnumAstNodeStatus, ColorType } from '../../ast/types.js';
@@ -128,24 +128,6 @@ function dedupComponents(arena, values) {
     return values;
 }
 /**
- * true if a value contains var(), env(), if() or attr(), at any depth: the value is computed when it is used. the longhands
- * are merged when their values are identical, an invalid value would invalidate the other values of the shorthand
- * (`contain-intrinsic-width: var(--a); contain-intrinsic-height: 100px` is kept)
- * @param arena
- * @param tokens
- */
-function isComputedLater(arena, tokens) {
-    for (const token of tokens) {
-        if (isWildCardType(arena.dataTypes[token]) ||
-            // `light-dark()` of generic arguments is matched like var(): `light-dark(var(--a), var(--b))`
-            isGenericLightDark(arena, token) ||
-            (arena.firstToken[token] !== 0 && isComputedLater(arena, arena.tokens(token)))) {
-            return true;
-        }
-    }
-    return false;
-}
-/**
  * the tokens separated by a whitespace
  * @param arena
  * @param tokens
@@ -218,7 +200,7 @@ class PropertySet {
             // the shorthand is not expanded when a value that follows it contains var(), env() or if(): the declarations
             // are kept as they are written. `margin: 1px; margin-top: var(--a)` is kept
             if (this.declarations.has(this.config.shorthand) &&
-                (this.declarations.size > 1 || isComputedLater(arena, arena.tokens(declaration)))) {
+                (this.declarations.size > 1 || isComputedLater(arena, declaration))) {
                 this.declarations.set(nam, declaration);
                 return this;
             }
@@ -463,7 +445,7 @@ class PropertySet {
             }
             return values[Symbol.iterator]();
         }
-        else if (this.config.properties.some((property) => isComputedLater(arena, arena.tokens(this.declarations.get(property))))) {
+        else if (this.config.properties.some((property) => isComputedLater(arena, this.declarations.get(property)))) {
             // a value contains var(), env() or if(): the properties are merged when their values are identical.
             // `margin-top: var(--a); margin-right: var(--a); margin-bottom: var(--a); margin-left: var(--a)` is
             // `margin: var(--a)`, `margin-top: var(--a); margin-right: 1px; ...` is kept. the values of a set whose

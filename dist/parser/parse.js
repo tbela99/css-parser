@@ -19,7 +19,7 @@ import { validateOnDemand } from './declaration/list.js';
 import { ResponseType } from '../types.js';
 import { AstArena, TokenField } from '../ast/arena.js';
 import { AstArenaNode, ARENAID } from '../ast/arena-node.js';
-import { isFunctionDefType, tokensfuncDefMap, pageMarginBoxType } from '../syntax/constants.js';
+import { isFunctionDefType, tokensfuncDefMap, pageMarginBoxType, isComputedLater } from '../syntax/constants.js';
 import { aliasColorSpace } from '../syntax/color/utils/color-type.js';
 import { hashAlgorithms, hash, syncHash } from './utils/hash.js';
 import { parseSelector, parseScopeSelector } from './utils/selector.js';
@@ -4119,7 +4119,9 @@ function dropFastDuplicate(arena, rule, declaration, options) {
             arena.detach(declaration);
             return;
         }
-        if (!validateOnDemand(arena, declaration, lower, options)) {
+        // a value with a substitution (`var()`, `env()`, ...) is valid when it is parsed: the previous declaration does
+        // not apply, whatever the value of the variable
+        if (!isComputedLater(arena, declaration) && !validateOnDemand(arena, declaration, lower, options)) {
             let kept = keptDeclarations.get(key);
             if (kept === undefined) {
                 kept = [];

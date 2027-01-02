@@ -51,7 +51,7 @@ This release adds 13 features and fixes 10 bugs. New features include a syntax m
   subtags of letters and digits separated by `-` (`en`, `en-US`, `en-Latn-US`, `es-419`). `<language-code>` is `<lang-ident>#`: `:lang()` accepts a list. the languages of
   `:lang()` take the case of the configuration (`EN-US` is `en-US`) and the duplicates are removed
 - [x] `mode` option (`ParseMode`): `DEFAULT`, `FAST`, `WHITE_SPACE`. combined modes: `DEFAULT` wins, then `FAST`. `fastMode` is deprecated: `mode: ParseMode.FAST`
-- [x] fast mode: a duplicate declaration is dropped only when a valid declaration of the property follows it: `color:red;color:foo` is kept, `color:red;color:foo;color:blue` is `color:blue`
+- [x] fast mode: a duplicate declaration is dropped only when a valid declaration of the property follows it: `color:red;color:foo` is kept, `color:red;color:foo;color:blue` is `color:blue`. a value with `var()` is valid, it is not validated
 - [x] `ParseMode.WHITE_SPACE`: the css is scanned without the tokenizer, the selectors, preludes and values are not
   parsed: the comments are removed (kept with `removeComments: false`), the whitespace is trimmed, the tokens are not optimized, nothing is validated or
   minified (`render()` included: `minify`, `minifyValues` and `convertColor` are `false`). css modules parse the css, `resolveImport` is not

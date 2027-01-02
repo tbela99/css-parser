@@ -1192,6 +1192,9 @@ background:  conic-gradient(white 90deg, black 0.25turn 0.5turn, white calc(2*pi
             expect(fast("a{color:foo!important;color:blue}")).equals("a{color:blue}");
             expect(fast("a{color:red!important;color:foo;color:blue}")).equals("a{color:red!important}");
             expect(fast("a{display:-webkit-box;display:flex}")).equals("a{display:flex}");
+            // a value with var() is valid when it is parsed, whatever the value of the variable
+            expect(fast("a{color:#000;color:rgba(0,0,0,var(--a))}")).equals("a{color:rgb(0 0 0/var(--a))}");
+            expect(fast("a{color:blue;color:red var(--a) 1px}")).equals("a{color:red var(--a) 1px}");
             // the custom properties are kept
             expect(fast("a{--a:1;--a:2}")).equals("a{--a:1;--a:2}");
             // `all` resets the properties
